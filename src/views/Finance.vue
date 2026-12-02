@@ -12,12 +12,44 @@
 
           <div>
             <h1>财务管控</h1>
-            <p>记录实际充值流水，统计各手机充值金额，与平台订单金额进行对账</p>
+            <p>{{ sectionSubtitle }}</p>
+          </div>
+        </div>
+
+        <!-- 两套账切换：紧凑分段控件并入页头，省掉原来一整行大卡片 -->
+        <div class="section-switch" role="tablist" aria-label="账务分区">
+          <span class="section-divider" />
+          <div class="section-segmented">
+            <button
+                type="button"
+                class="section-option"
+                :class="{ active: activeSection === 'tenant' }"
+                role="tab"
+                :aria-selected="activeSection === 'tenant'"
+                @click="switchSection('tenant')"
+            >
+              <span class="section-dot section-dot-tenant" />
+              <el-icon><Wallet /></el-icon>
+              <span>租户余额</span>
+            </button>
+
+            <button
+                type="button"
+                class="section-option"
+                :class="{ active: activeSection === 'channel' }"
+                role="tab"
+                :aria-selected="activeSection === 'channel'"
+                @click="switchSection('channel')"
+            >
+              <span class="section-dot section-dot-channel" />
+              <el-icon><CreditCard /></el-icon>
+              <span>渠道资金</span>
+            </button>
           </div>
         </div>
       </div>
 
-      <div class="header-actions">
+      <div v-if="activeSection === 'tenant'" class="header-actions">
         <div class="date-shortcuts">
           <button
               v-for="item in dateOptions"
@@ -42,8 +74,13 @@
             @change="handleCustomDate"
         />
       </div>
+      <div v-else class="header-scope">
+        <span class="header-scope-dot" />
+        渠道资金 · 按登录租户
+      </div>
     </section>
 
+    <template v-if="activeSection === 'tenant'">
     <!-- =========================
          租户余额概览
          ========================= -->
@@ -76,99 +113,7 @@
     <!-- =========================
          财务统计卡
          ========================= -->
-    <section class="stats-grid">
-      <div class="stat-card stat-blue">
-        <div class="stat-top">
-          <div class="stat-icon">
-            <el-icon><Document /></el-icon>
-          </div>
-          <span class="stat-label">平台订单总额</span>
-        </div>
-
-        <div class="stat-value">
-          <span class="currency">¥</span>
-          {{ formatNumber(summary.orderAmount) }}
-        </div>
-
-        <div class="stat-footer">
-          <span>所选时间范围内的订单金额</span>
-        </div>
-      </div>
-
-      <div class="stat-card stat-green">
-        <div class="stat-top">
-          <div class="stat-icon">
-            <el-icon><Wallet /></el-icon>
-          </div>
-          <span class="stat-label">实际充值总额</span>
-        </div>
-
-        <div class="stat-value">
-          <span class="currency">¥</span>
-          {{ formatNumber(summary.payAmount) }}
-        </div>
-
-        <div class="stat-footer">
-          <span>手机支付宝实际支付金额</span>
-        </div>
-      </div>
-
-      <div class="stat-card stat-orange">
-        <div class="stat-top">
-          <div class="stat-icon">
-            <el-icon><Coin /></el-icon>
-          </div>
-          <span class="stat-label">总差额</span>
-        </div>
-
-        <div
-            class="stat-value"
-            :class="getDiffClass(summary.difference)"
-        >
-          {{ summary.difference > 0 ? '+' : summary.difference < 0 ? '-' : '' }}
-          <span class="currency">¥</span>
-          {{ formatNumber(Math.abs(summary.difference)) }}
-        </div>
-
-        <div class="stat-footer">
-          <span>平台订单金额 - 实际充值金额</span>
-        </div>
-      </div>
-
-      <div class="stat-card stat-purple">
-        <div class="stat-top">
-          <div class="stat-icon">
-            <el-icon><Tickets /></el-icon>
-          </div>
-          <span class="stat-label">成功充值笔数</span>
-        </div>
-
-        <div class="stat-value">
-          {{ formatInteger(summary.totalCount) }}
-        </div>
-
-        <div class="stat-footer">
-          <span>所选时间范围内的成功充值笔数</span>
-        </div>
-      </div>
-
-      <div class="stat-card stat-cyan">
-        <div class="stat-top">
-          <div class="stat-icon">
-            <el-icon><Iphone /></el-icon>
-          </div>
-          <span class="stat-label">充值设备数</span>
-        </div>
-
-        <div class="stat-value">
-          {{ summary.deviceCount }}
-        </div>
-
-        <div class="stat-footer">
-          <span>参与充值的手机设备数量</span>
-        </div>
-      </div>
-    </section>
+    <FinanceStatsGrid :summary="summary" />
 
     <!-- =========================
          主内容
@@ -287,7 +232,7 @@
                 fixed="left"
             >
                 <template #default="{ row }">
-                  <span class="order-link">{{ row.orderId }}</span>
+                  <span class="order-link" @click.stop="goOrderPage(row)">{{ row.orderId }}</span>
                 </template>
             </el-table-column>
 
@@ -537,7 +482,16 @@
               prop="orderId"
               label="订单号"
               min-width="160"
-            />
+            >
+              <template #default="{ row }">
+                <span
+                    v-if="row.orderId && row.orderId !== '-'"
+                    class="order-link"
+                    @click.stop="goOrderPage(row)"
+                >{{ row.orderId }}</span>
+                <span v-else>{{ row.orderId }}</span>
+              </template>
+            </el-table-column>
 
             <el-table-column
               label="变动金额"
@@ -827,6 +781,11 @@
 
       </template>
     </section>
+    </template>
+
+    <template v-else>
+      <ChannelFundsPanel :initial-account="String(route.query.alipayAccount || '')" />
+    </template>
 
     <!-- =========================
          财务流水详情
@@ -1186,9 +1145,7 @@ import { ElMessage } from 'element-plus'
 
 import {
   Wallet,
-  Document,
   Coin,
-  Tickets,
   Iphone,
   Search,
   RefreshRight,
@@ -1198,8 +1155,14 @@ import {
   List,
   DataAnalysis,
   Calendar,
-  Plus
+  Plus,
+  CreditCard
 } from '@element-plus/icons-vue'
+
+import FinanceStatsGrid from './finance/FinanceStatsGrid.vue'
+import ChannelFundsPanel from './finance/ChannelFundsPanel.vue'
+import { formatNumber, formatInteger, getDiffClass } from './finance/format.js'
+import { useRoute, useRouter } from 'vue-router'
 
 import {
   getFinancePage,
@@ -1283,6 +1246,50 @@ const tabs = [
 ]
 
 const activeTab = ref('records')
+
+/* =========================
+   两套账平级分区
+   tenant  = 租户预付余额 / 人工加款 / 充值流水与统计
+   channel = 渠道支付宝资金（人工记账 + 扣除流水）
+   ========================= */
+const route = useRoute()
+const router = useRouter()
+// 支持从「链接管控 → 支付宝账号」点「流水」直达渠道资金，并预填账号
+const activeSection = ref(route.query.section === 'channel' ? 'channel' : 'tenant')
+// 首次进入就落在渠道资金时，租户区数据尚未加载过；切回时补一次刷新
+let tenantLoaded = activeSection.value === 'tenant'
+
+// 副标题随分区说明口径：不额外占高度，替代原来两张大卡里的副标题文字
+const sectionSubtitle = computed(() => activeSection.value === 'channel'
+  ? '渠道支付宝资金 · 人工记账 / 扣除流水'
+  : '租户预付余额 · 加款 / 流水 / 统计')
+
+function switchSection(section) {
+  if (activeSection.value === section) return
+  // 切走时若停在设备统计，先释放 ECharts 实例：v-if 会销毁容器，
+  // 不会触发 activeTab 的 watch，否则残留 ResizeObserver 与画布引用。
+  if (section === 'channel' && activeTab.value === 'devices') clearDeviceChart()
+  // 两套账各有详情抽屉，留在别的分区上会展示错口径的旧数据
+  detailVisible.value = false
+  activeSection.value = section
+  // 首次切回租户余额：此时容器刚重建，按当前 Tab 补拉数据并重绘图表。
+  // 注意 tenantLoaded 必须等 DOM 就绪且仍停在租户区时才置真 ——
+  // 若在这之前用户又切回渠道资金，refreshAll 会命中分区守卫直接返回，
+  // 数据没拉却已标记「已加载」，之后再也补不回来。
+  if (section === 'tenant' && !tenantLoaded) {
+    nextTick(() => {
+      if (activeSection.value !== 'tenant') return
+      tenantLoaded = true
+      refreshAll()
+    })
+  }
+}
+
+// 同名路由仅 query 变化（浏览器前进/后退、外部带参跳转）时 Vue 会复用组件，
+// onMounted 不再触发，需按新的 section 同步分区。
+watch(() => route.query.section, (val) => {
+  switchSection(val === 'channel' ? 'channel' : 'tenant')
+})
 
 // 离开设备统计时释放旧图表实例；无论通过 Tab 点击还是行内跳转切换，都避免残留旧画布。
 watch(activeTab, (tab) => {
@@ -1631,17 +1638,6 @@ function hexToRgba(hex, alpha) {
    金额
    ========================= */
 
-function formatNumber(value) {
-  return Number(value || 0).toLocaleString('zh-CN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })
-}
-
-function formatInteger(value) {
-  return Number(value || 0).toLocaleString('zh-CN')
-}
-
 function getDifference(row) {
   return Number(
       row.difference ??
@@ -1662,21 +1658,16 @@ function getDifferenceHint(row) {
 function formatDifference(value) {
   const amount = Math.abs(Number(value || 0))
 
+  // 财务口径：货币符号在前、正负号紧跟其后（¥-0.99，而不是 -¥0.99）
   if (value > 0) {
-    return `+¥${formatNumber(amount)}`
+    return `¥+${formatNumber(amount)}`
   }
 
   if (value < 0) {
-    return `-¥${formatNumber(amount)}`
+    return `¥-${formatNumber(amount)}`
   }
 
   return `¥${formatNumber(0)}`
-}
-
-function getDiffClass(value) {
-  if (value > 0) return 'diff-positive'
-  if (value < 0) return 'diff-negative'
-  return 'diff-zero'
 }
 
 function maskAccount(account) {
@@ -2407,6 +2398,9 @@ function handleReset() {
 }
 
 async function refreshAll() {
+  // 渠道资金分区下租户余额区被 v-if 卸载，此时发财务请求只会产生无用流量，
+  // 接口失败还会在渠道资金页弹出与当前分区无关的错误提示。
+  if (activeSection.value === 'channel') return
   pagination.page = 1
 
   await Promise.all([
@@ -2458,6 +2452,16 @@ function viewDailyRecords(row) {
 /* =========================
    详情
    ========================= */
+
+/** 订单号跳到首页订单列表：Home 会带订单号自动查询并打开详情 */
+function goOrderPage(row) {
+  const orderNo = String(row?.orderId || '').trim()
+  if (!orderNo || orderNo === '-') {
+    ElMessage.warning('该流水没有订单号')
+    return
+  }
+  router.push({ name: 'Home', query: { orderNo } })
+}
 
 async function openDetail(row) {
   if (!row?.id) {
@@ -2787,137 +2791,6 @@ onBeforeUnmount(() => {
 /* ==================================================
    统计卡
    ================================================== */
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.stat-card {
-  position: relative;
-  overflow: hidden;
-  min-width: 0;
-  padding: 17px 18px;
-  border: 1px solid rgba(230, 235, 243, 0.65);
-  border-radius: 13px;
-  background: var(--app-bg-elevated);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 25px rgba(31, 45, 61, 0.06);
-}
-
-.stat-blue {
-  background: linear-gradient(135deg, var(--app-bg-elevated) 0%, var(--app-accent-soft) 100%);
-}
-
-.stat-green {
-  background: linear-gradient(135deg, var(--app-bg-elevated) 0%, #eafaf3 100%);
-}
-
-.stat-orange {
-  background: linear-gradient(135deg, var(--app-bg-elevated) 0%, #fff5e8 100%);
-}
-
-.stat-purple {
-  background: linear-gradient(135deg, var(--app-bg-elevated) 0%, #f5efff 100%);
-}
-
-.stat-cyan {
-  background: linear-gradient(135deg, var(--app-bg-elevated) 0%, var(--app-accent-soft) 100%);
-}
-
-.stat-top {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.stat-icon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  font-size: 21px;
-}
-
-.stat-blue .stat-icon {
-  color: #fff;
-  background: var(--app-accent-gradient);
-}
-
-.stat-green .stat-icon {
-  color: #fff;
-  background: linear-gradient(135deg, #62dba5, #28c783);
-}
-
-.stat-orange .stat-icon {
-  color: #fff;
-  background: linear-gradient(135deg, #ffc36b, #f59e0b);
-}
-
-.stat-purple .stat-icon {
-  color: #fff;
-  background: linear-gradient(135deg, #ff8a3d, #c95005);
-}
-
-.stat-cyan .stat-icon {
-  color: #fff;
-  background: var(--app-accent-gradient);
-}
-
-.stat-label {
-  font-size: 13px;
-  color: var(--app-text-secondary);
-  font-weight: 500;
-}
-
-.stat-value {
-  margin-top: 14px;
-  font-size: clamp(22px, 1.8vw, 30px);
-  font-weight: 700;
-  color: var(--app-text-primary);
-  letter-spacing: -0.5px;
-  white-space: nowrap;
-}
-
-.stat-blue .stat-value {
-  color: var(--app-accent-strong);
-}
-
-.stat-green .stat-value {
-  color: #059669;
-}
-
-.stat-orange .stat-value {
-  color: #d97706;
-}
-
-.stat-purple .stat-value {
-  color: var(--app-accent-strong);
-}
-
-.stat-cyan .stat-value {
-  color: var(--app-accent-strong);
-}
-
-.currency {
-  font-size: 18px;
-  font-weight: 600;
-  margin-right: 2px;
-}
-
-.stat-footer {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--app-text-muted);
-}
 
 /* ==================================================
    主内容
@@ -3582,15 +3455,9 @@ onBeforeUnmount(() => {
     width: 100%;
   }
 
-  .stats-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 900px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .filter-input,
   .filter-select,
@@ -3658,11 +3525,6 @@ onBeforeUnmount(() => {
     width: 100% !important;
   }
 
-  .stats-grid {
-    gap: 10px;
-    margin-bottom: 16px;
-  }
-
   .balance-panel {
     padding: 16px;
     margin-bottom: 16px;
@@ -3683,40 +3545,6 @@ onBeforeUnmount(() => {
 
   .metric-value {
     font-size: 18px;
-  }
-
-  .stat-card {
-    padding: 16px 13px;
-    border-radius: 10px;
-  }
-
-  .stat-top {
-    gap: 7px;
-  }
-
-  .stat-icon {
-    width: 31px;
-    height: 31px;
-    font-size: 16px;
-    border-radius: 8px;
-  }
-
-  .stat-label {
-    font-size: 11px;
-  }
-
-  .stat-value {
-    margin-top: 14px;
-    font-size: 20px;
-  }
-
-  .currency {
-    font-size: 14px;
-  }
-
-  .stat-footer {
-    font-size: 10px;
-    line-height: 1.5;
   }
 
   .tabs-header {
@@ -3800,13 +3628,6 @@ body.desktop-app .finance-page .content-card > .filter-bar {
 }
 
 @media (max-width: 380px) {
-  .stats-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .stat-value {
-    font-size: 18px;
-  }
 
   .tab-item {
     padding: 0 7px;
@@ -3835,25 +3656,8 @@ body.desktop-app .finance-page .content-card > .filter-bar {
 
 <!-- 深色主题覆盖（非 scoped）：统计卡片统一深灰底，浅色模式保持原渐变不变 -->
 <style>
-html.dark .stat-card {
-  border-color: var(--app-border) !important;
-}
-
-html.dark .stat-blue,
-html.dark .stat-green,
-html.dark .stat-orange,
-html.dark .stat-purple,
-html.dark .stat-cyan {
-  background: var(--app-bg-elevated) !important;
-}
 
 /* 深色下数值彩色提亮，说明文字跟随次级文字色，保证在深底上可读 */
-html.dark .stat-blue .stat-value { color: var(--app-accent-strong); }
-html.dark .stat-green .stat-value { color: #34d399; }
-html.dark .stat-orange .stat-value { color: #fbbf24; }
-html.dark .stat-purple .stat-value { color: #a78bfa; }
-html.dark .stat-cyan .stat-value { color: var(--app-accent-strong); }
-html.dark .stat-footer { color: var(--app-text-secondary); }
 
 /* 抽屉金额卡片、设备图标在深色下使用金色半透明底 */
 html.dark .detail-amount-card {
@@ -3872,4 +3676,156 @@ html.dark .success-badge {
 html.dark .detail-status-failed {
   background: rgba(239, 68, 68, 0.12);
 }
+</style>
+
+<style scoped>
+/* ==================================================
+   分区重构 + 视觉精修（追加层）
+   用更高特异性覆盖，不改动上方既有规则
+   ================================================== */
+.finance-page .page-header {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.finance-page .page-title-row h1 { font-size: 20px; letter-spacing: .5px; }
+/* 副标题单行省略：避免长文案把右侧日期筛选挤出换行 */
+.finance-page .page-title-row p {
+  margin-top: 4px;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--app-accent-border);
+  border-radius: 999px;
+  background: var(--app-accent-soft);
+  color: var(--app-accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.header-scope-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--app-accent);
+  box-shadow: 0 0 0 3px var(--app-accent-soft);
+}
+
+/* 两套账切换：压实进页头一行，替代原来的整行大卡片（省约 74px 垂直空间）。
+   容器用淡橙底点出「这是可切换的分区控件」，选中项用实心橙渐变，
+   与右侧「今日」主按钮同一套强调色，避免白底浅灰底看不出选中态。 */
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.section-switch { display: flex; align-items: center; gap: 18px; flex: none; }
+
+.section-divider {
+  width: 1px;
+  height: 32px;
+  flex: none;
+  background: var(--app-border);
+}
+
+.section-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--app-accent-border);
+  border-radius: 10px;
+  background: var(--app-accent-soft);
+}
+
+.section-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .18s, color .18s, box-shadow .18s;
+}
+
+.section-option:hover:not(.active) {
+  background: var(--app-bg-elevated);
+  color: var(--app-accent-strong);
+}
+
+.section-option.active {
+  background: var(--app-accent-gradient);
+  color: var(--app-accent-contrast);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(31, 45, 61, .18);
+}
+
+/* 选中项底色已是橙色，蓝/橙色小点会糊掉，统一跟随文字对比色 */
+.section-option.active .section-dot { background: var(--app-accent-contrast); }
+
+.section-option:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.section-option :deep(.el-icon) { font-size: 15px; }
+
+.section-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+.section-dot-tenant { background: #4b8bf5; }
+.section-dot-channel { background: #e8933a; }
+
+
+/* 余额面板 / 主内容卡片精修 */
+.finance-page .balance-panel {
+  border: 1px solid var(--app-border);
+  border-radius: 15px;
+  box-shadow: 0 3px 14px rgba(31, 45, 61, .04);
+}
+
+.finance-page .metric-value-main {
+  font-size: 30px;
+  letter-spacing: -.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 不能设 overflow: hidden：.content-card 会成为内部 sticky 元素的最近滚动容器，
+   而卡片自身不滚动，会导致 .tabs-header / .filter-bar 的吸顶整体失效。
+   圆角由 .tabs-header 自身的 border-radius 承担。 */
+.finance-page .content-card { border-radius: 15px; overflow: visible; }
+.finance-page .tabs-header { border-radius: 15px 15px 0 0; }
+.finance-page .tab-item.active { font-weight: 700; }
+
+.finance-page .content-card > .filter-bar {
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-bg-subtle);
+}
+
+@media (max-width: 900px) {
+  .finance-page .page-header { flex-direction: column; align-items: stretch; gap: 12px; }
+  .header-left { flex-wrap: wrap; gap: 12px; }
+  .section-divider { display: none; }
+  .header-actions { flex-wrap: wrap; }
+}
+
+@media (max-width: 700px) {
+  /* 窄屏只收横向内距，不再压字号，保证选中态仍然一眼可辨 */
+  .section-option { padding: 0 10px; font-size: 12px; }
+}
+
 </style>

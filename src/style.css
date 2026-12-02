@@ -606,3 +606,208 @@ html.dark .el-tag--primary {
     border-color: var(--app-accent-border);
     color: var(--app-accent-strong);
 }
+
+/* ============================================================
+   列表与弹窗视觉精修（全局）
+   只覆盖外观：圆角 / 分隔线 / 悬停反馈 / 空状态 / 动画，
+   不改任何组件结构、默认行为与业务样式。
+   特殊弹窗（bill-detail 手机样式）通过 :not() 排除。
+   ============================================================ */
+
+/* ---------- 弹窗：更清晰的标题区 / 底部操作区 ---------- */
+.el-dialog,
+.el-message-box {
+    border-radius: 16px;
+}
+
+/* 标题栏：底部细分隔线 + 标题左侧品牌色竖条，增强区块感 */
+.el-dialog:not(.bill-detail-dialog) > .el-dialog__header {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.el-dialog:not(.bill-detail-dialog) .el-dialog__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--app-text-primary);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+}
+
+.el-dialog:not(.bill-detail-dialog) .el-dialog__title::before {
+    content: "";
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--app-accent-gradient);
+    flex-shrink: 0;
+}
+
+/* 底部按钮区：顶部细分隔线，与正文拉开层次 */
+.el-dialog:not(.bill-detail-dialog) > .el-dialog__footer {
+    padding-top: 16px;
+    border-top: 1px solid var(--app-border);
+}
+
+/* 右上角关闭按钮：hover 给出圆形底色反馈，不再只是变个颜色 */
+.el-dialog__headerbtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    transition: background-color 0.18s ease;
+}
+
+.el-dialog__headerbtn:hover {
+    background: var(--app-bg-hover);
+}
+
+.el-dialog__headerbtn .el-dialog__close {
+    font-size: 16px;
+    color: var(--app-text-muted);
+    transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.el-dialog__headerbtn:hover .el-dialog__close {
+    color: var(--app-text-primary);
+    transform: rotate(90deg);
+}
+
+/* MessageBox 标题同样保持一级文字色与字重 */
+.el-message-box__title {
+    color: var(--app-text-primary);
+    font-weight: 600;
+}
+
+/* ---------- 弹窗动画：轻微上浮 + 缩放，比默认下坠更柔和 ---------- */
+@keyframes dialog-fade-in {
+    0% {
+        transform: translate3d(0, 12px, 0) scale(0.97);
+        opacity: 0;
+    }
+    100% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 1;
+    }
+}
+
+@keyframes dialog-fade-out {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 1;
+    }
+    100% {
+        transform: translate3d(0, 8px, 0) scale(0.98);
+        opacity: 0;
+    }
+}
+
+.dialog-fade-enter-active .el-dialog {
+    animation: dialog-fade-in 0.26s cubic-bezier(0.22, 0.9, 0.32, 1);
+}
+
+.dialog-fade-leave-active .el-dialog {
+    animation: dialog-fade-out 0.2s ease;
+}
+
+/* ---------- 表格：悬停行左侧品牌色竖条，定位当前行更直观 ---------- */
+.el-table .el-table__body .el-table__row:hover > td.el-table__cell:first-child {
+    box-shadow: inset 3px 0 0 var(--app-accent);
+}
+
+/* 表头字距略放宽，长表头不显拥挤 */
+.el-table th.el-table__cell {
+    letter-spacing: 0.4px;
+}
+
+/* ---------- 表格空状态：统一线性插画 + 柔和文案，替代生硬的大灰块 ---------- */
+.el-table .el-table__empty-block {
+    min-height: 220px;
+}
+
+.el-table .el-table__empty-text {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    line-height: 1.6;
+}
+
+.el-table .el-table__empty-text::before {
+    content: "";
+    width: 88px;
+    height: 88px;
+    flex-shrink: 0;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96' fill='none' stroke='%23c3ccd8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M12 54V32a6 6 0 0 1 6-6h60a6 6 0 0 1 6 6v22'/><path d='M12 54h22l6 10h16l6-10h22v16a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6z'/><path d='M38 40h20'/></svg>") no-repeat center / contain;
+    opacity: 0.85;
+}
+
+html.dark .el-table .el-table__empty-text::before {
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96' fill='none' stroke='%23565a63' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M12 54V32a6 6 0 0 1 6-6h60a6 6 0 0 1 6 6v22'/><path d='M12 54h22l6 10h16l6-10h22v16a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6z'/><path d='M38 40h20'/></svg>");
+    opacity: 0.9;
+}
+
+/* ---------- 加载遮罩：轻毛玻璃 + 品牌色转圈，避免生硬白盖 ---------- */
+.el-loading-mask {
+    background-color: rgba(252, 252, 253, 0.72);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+html.dark .el-loading-mask {
+    background-color: rgba(30, 31, 35, 0.72);
+}
+
+.el-loading-spinner .path {
+    stroke: var(--app-accent);
+}
+
+.el-loading-spinner .el-loading-text {
+    color: var(--app-accent);
+}
+
+/* 减少动态效果偏好：关闭弹窗动画与关闭按钮旋转 */
+@media (prefers-reduced-motion: reduce) {
+    .dialog-fade-enter-active .el-dialog,
+    .dialog-fade-leave-active .el-dialog {
+        animation: none;
+    }
+
+    .el-dialog__headerbtn:hover .el-dialog__close {
+        transform: none;
+    }
+}
+
+/* ============================================================
+   表格固定列（fixed left/right）：任何状态下都必须不透明
+   问题：hover 行背景 --app-accent-soft 在深色主题是半透明金，
+   固定列被刷成半透明后，横向滚动时被盖住的列内容会穿透重叠。
+   修法：固定列统一显式底色；hover 用「不透明底 + 半透明渐变叠加」，
+   既与普通行视觉一致，又保证下方内容不会透出来。
+   ============================================================ */
+.el-table th.el-table-fixed-column--right,
+.el-table th.el-table-fixed-column--left {
+    background-color: var(--app-table-header-bg) !important;
+}
+
+.el-table td.el-table-fixed-column--right,
+.el-table td.el-table-fixed-column--left {
+    background-color: var(--app-bg-elevated) !important;
+}
+
+.el-table .el-table__row--striped > td.el-table-fixed-column--right,
+.el-table .el-table__row--striped > td.el-table-fixed-column--left {
+    background-color: var(--app-bg-subtle) !important;
+}
+
+.el-table .el-table__row:hover > td.el-table-fixed-column--right,
+.el-table .el-table__row:hover > td.el-table-fixed-column--left,
+.el-table .el-table__body tr.hover-row > td.el-table-fixed-column--right,
+.el-table .el-table__body tr.hover-row > td.el-table-fixed-column--left {
+    background-color: var(--app-bg-elevated) !important;
+    background-image: linear-gradient(var(--app-accent-soft), var(--app-accent-soft)) !important;
+}

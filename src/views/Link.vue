@@ -48,9 +48,9 @@
         <div class="schedule-section">
           <div class="schedule-title"><strong>调度策略</strong><span>{{ selectedTenant === null ? '请选择租户配置' : `租户：${selectedTenant}` }}</span></div>
           <div class="schedule-modes">
-            <div class="schedule-mode" :class="{ active: scheduleForm.mode === 'auto', disabled: selectedTenant === null }" @click="setScheduleMode('auto')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'auto' }"></span></div><div class="mode-info"><strong>自动调度（默认）</strong><span>所有空闲 Worker 随机处理</span></div><el-icon class="mode-icon"><Operation /></el-icon></div>
-            <div class="schedule-mode" :class="{ active: scheduleForm.mode === 'manual', disabled: selectedTenant === null }" @click="setScheduleMode('manual')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'manual' }"></span></div><div class="mode-info"><strong>指定 WorkID 执行</strong><span>仅允许选中的 Worker 处理任务</span></div><el-icon class="mode-icon"><Aim /></el-icon></div>
-            <div v-if="activePlatform === 'android'" class="schedule-mode" :class="{ active: scheduleForm.mode === 'group', disabled: selectedTenant === null }" @click="setScheduleMode('group')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'group' }"></span></div><div class="mode-info"><strong>按组派单</strong><span>只从选中分组的在线设备派单</span></div><el-icon class="mode-icon"><Collection /></el-icon></div>
+            <div class="schedule-mode" :class="{ active: scheduleForm.mode === 'auto', disabled: selectedTenant === null }" @click="setScheduleMode('auto')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'auto' }"></span></div><div class="mode-info"><strong>自动调度（默认）</strong><span>所有空闲 Worker 随机处理</span></div></div>
+            <div class="schedule-mode" :class="{ active: scheduleForm.mode === 'manual', disabled: selectedTenant === null }" @click="setScheduleMode('manual')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'manual' }"></span></div><div class="mode-info"><strong>指定 WorkID 执行</strong><span>仅允许选中的 Worker 处理任务</span></div></div>
+            <div v-if="activePlatform === 'android'" class="schedule-mode" :class="{ active: scheduleForm.mode === 'group', disabled: selectedTenant === null }" @click="setScheduleMode('group')"><div class="mode-radio"><span class="radio-circle" :class="{ checked: scheduleForm.mode === 'group' }"></span></div><div class="mode-info"><strong>按组派单</strong><span>只从选中分组的在线设备派单</span></div></div>
           </div>
           <div class="schedule-selected">
             <div class="selected-label">{{ scheduleForm.mode === 'group' ? '派单范围' : '执行范围' }}</div>
@@ -70,29 +70,31 @@
                 </el-select>
               </template>
             </div>
-            <el-tag v-if="scheduleDirty" size="small" type="warning" effect="plain">未保存</el-tag>
-            <el-button v-if="scheduleDirty" size="small" @click="discardScheduleChanges">还原</el-button>
-            <el-button type="primary" :icon="Check" :disabled="selectedTenant === null" :loading="scheduleSaving" @click="saveSchedule">保存配置</el-button>
+            <div class="schedule-actions">
+              <el-tag v-if="scheduleDirty" size="small" type="warning" effect="plain">未保存</el-tag>
+              <el-button v-if="scheduleDirty" size="small" @click="discardScheduleChanges">还原</el-button>
+              <el-button type="primary" :icon="Check" :disabled="selectedTenant === null" :loading="scheduleSaving" @click="saveSchedule">保存配置</el-button>
+            </div>
           </div>
         </div>
 
-        <div class="worker-toolbar"><div class="toolbar-left"><el-input v-model="workerKeyword" :prefix-icon="Search" placeholder="搜索 WorkID / 设备号 / 租户 / 任务" clearable class="worker-search" /><el-select v-model="statusFilter" placeholder="全部状态" clearable class="status-filter"><el-option label="空闲" value="idle" /><el-option label="执行中" value="running" /></el-select><el-select v-if="activePlatform === 'android'" v-model="groupFilter" placeholder="全部分组" clearable class="group-filter" @clear="groupFilter = ''"><el-option label="全部分组" value="" /><el-option label="未分组" value="__ungrouped__" /><el-option v-for="group in workerGroups" :key="group.name" :label="group.name" :value="group.name" /></el-select><el-button v-if="activePlatform === 'android'" size="small" @click="openGroupDialog">分组管理</el-button><el-button v-if="activePlatform === 'android'" size="small" type="primary" plain :icon="Tools" @click="openConfigDrawer">支付宝与设备管理</el-button><el-button v-if="activePlatform === 'android'" size="small" plain :icon="Aim" @click="openPriorityDrawer">上游公司 · 绑组</el-button></div><div class="toolbar-right"><span class="online-label"><span class="online-dot"></span> 当前在线 {{ filteredWorkers.length }}</span></div></div>
+        <div class="worker-toolbar"><div class="toolbar-left"><el-input v-model="workerKeyword" :prefix-icon="Search" placeholder="搜索 WorkID / 设备号 / 租户 / 任务" clearable class="worker-search" /><el-select v-model="statusFilter" placeholder="全部状态" clearable class="status-filter"><el-option label="空闲" value="idle" /><el-option label="执行中" value="running" /></el-select><el-select v-if="activePlatform === 'android'" v-model="groupFilter" placeholder="全部分组" clearable class="group-filter" @clear="groupFilter = ''"><el-option label="全部分组" value="" /><el-option label="未分组" value="__ungrouped__" /><el-option v-for="group in workerGroups" :key="group.name" :label="group.name" :value="group.name" /></el-select><el-button v-if="activePlatform === 'android'" size="small" @click="openGroupDialog">分组管理</el-button><el-button v-if="activePlatform === 'android'" size="small" plain :icon="Tools" @click="openConfigDrawer">支付宝与设备管理</el-button><el-button v-if="activePlatform === 'android'" size="small" plain :icon="Aim" @click="openPriorityDrawer">上游公司 · 绑组</el-button></div><div class="toolbar-right"><span class="online-label"><span class="online-dot"></span> 当前在线 {{ filteredWorkers.length }}</span></div></div>
 
         <div class="worker-table">
           <el-table :data="pageWorkers" row-key="id" stripe :header-cell-style="tableHeaderStyle" empty-text="暂无在线 Worker">
-            <el-table-column label="WorkID" min-width="190"><template #default="{ row }"><div class="worker-id-cell"><el-tooltip :content="row.workerKey" placement="top"><span class="order-link">{{ row.workerKey.split(':')[0].slice(0, 12) }}...</span></el-tooltip><el-icon class="copy-icon" title="复制 WorkID" @click="copyText(row.workerKey)"><CopyDocument /></el-icon></div></template></el-table-column>
-            <el-table-column label="租户 ID" min-width="100"><template #default="{ row }">{{ row.tenantId }}</template></el-table-column>
-            <el-table-column label="平台" min-width="95"><template #default="{ row }"><span class="platform-badge" :class="row.platform"><el-icon><Monitor v-if="row.platform === 'pc'" /><Iphone v-else /></el-icon>{{ row.platform === 'pc' ? 'PC' : 'Android' }}</span></template></el-table-column>
-            <el-table-column v-if="activePlatform === 'android'" label="设备号" min-width="160"><template #default="{ row }"><div class="device-id-cell"><el-tooltip :content="row.deviceId || '未上报设备号'" placement="top"><span class="device-id">{{ row.deviceId || '-' }}</span></el-tooltip><el-icon v-if="row.deviceId" class="copy-icon" title="复制设备号" @click="copyText(row.deviceId)"><CopyDocument /></el-icon></div></template></el-table-column>
-            <el-table-column v-if="activePlatform === 'android'" label="付款账号" min-width="145"><template #default="{ row }"><span v-if="row.payAccount" class="pay-account">{{ row.payAccount }}</span><span v-else class="pay-account unbound">未绑定</span></template></el-table-column>
-            <el-table-column v-if="activePlatform === 'android'" label="分组" min-width="120"><template #default="{ row }"><span class="group-badge" :class="{ ungrouped: !row.group }">{{ row.group || '未分组' }}</span></template></el-table-column>
-            <el-table-column label="连接状态" min-width="100"><template #default><span class="connection-status"><span class="online-dot"></span>在线</span></template></el-table-column>
-            <el-table-column label="执行状态" min-width="100"><template #default="{ row }"><span class="running-badge" :class="row.isRunning ? 'busy' : 'idle'"><el-icon v-if="row.isRunning"><Loading /></el-icon>{{ row.isRunning ? '执行中' : '空闲' }}</span></template></el-table-column>
-            <el-table-column label="当前任务" min-width="170"><template #default="{ row }"><span v-if="row.orderId" class="task-order-cell"><el-tooltip content="查看订单详情" placement="top"><button class="order-link task-order-link" @click="openOrder(row.orderId)">{{ row.orderId }}</button></el-tooltip><el-tooltip content="复制订单号" placement="top"><el-icon class="copy-icon" @click.stop="copyText(row.orderId)"><CopyDocument /></el-icon></el-tooltip></span><span v-else class="empty-value">-</span></template></el-table-column>
-            <el-table-column label="调度权限" min-width="95"><template #default="{ row }"><span class="permission-badge" :class="isWorkerAllowed(row) ? 'allowed' : 'blocked'">{{ isWorkerAllowed(row) ? '允许' : '未选中' }}</span></template></el-table-column>
-            <el-table-column label="连接时长" min-width="105"><template #default="{ row }">{{ formatDuration(row.connectedAt) }}</template></el-table-column>
-            <el-table-column label="最后心跳" min-width="105"><template #default="{ row }"><span class="heartbeat-value" :class="getHeartbeatClass(row.lastHeartbeat)">{{ formatHeartbeat(row.lastHeartbeat) }}</span></template></el-table-column>
-            <el-table-column label="操作" min-width="220" fixed="right" align="center"><template #default="{ row }"><div class="table-actions"><el-button v-if="row.platform === 'android'" size="small" type="warning" plain @click="openAssignDialog(row)">设组</el-button><el-tooltip content="仅允许该 Worker 执行"><el-button size="small" type="primary" plain @click="setOnlyWorker(row)">指定</el-button></el-tooltip><el-button size="small" type="danger" plain @click="disconnectWorker(row)">断开</el-button><el-button class="detail-action" size="small" @click="showDetail(row)">详情</el-button></div></template></el-table-column>
+            <el-table-column label="WorkID" min-width="168"><template #default="{ row }"><div class="worker-id-cell"><el-tooltip :content="row.workerKey" placement="top"><span class="order-link">{{ row.workerKey.split(':')[0].slice(0, 12) }}...</span></el-tooltip><el-icon class="copy-icon" title="复制 WorkID" @click="copyText(row.workerKey)"><CopyDocument /></el-icon></div></template></el-table-column>
+            <el-table-column label="租户 ID" min-width="80"><template #default="{ row }">{{ row.tenantId }}</template></el-table-column>
+            <el-table-column label="平台" min-width="92"><template #default="{ row }"><span class="platform-badge" :class="row.platform"><el-icon><Monitor v-if="row.platform === 'pc'" /><Iphone v-else /></el-icon>{{ row.platform === 'pc' ? 'PC' : 'Android' }}</span></template></el-table-column>
+            <el-table-column v-if="activePlatform === 'android'" label="设备号" min-width="150"><template #default="{ row }"><div class="device-id-cell"><el-tooltip :content="row.deviceId || '未上报设备号'" placement="top"><span class="device-id">{{ row.deviceId || '-' }}</span></el-tooltip><el-icon v-if="row.deviceId" class="copy-icon" title="复制设备号" @click="copyText(row.deviceId)"><CopyDocument /></el-icon></div></template></el-table-column>
+            <el-table-column v-if="activePlatform === 'android'" label="付款账号" min-width="120"><template #default="{ row }"><span v-if="row.payAccount" class="pay-account">{{ row.payAccount }}</span><span v-else class="pay-account unbound">未绑定</span></template></el-table-column>
+            <el-table-column v-if="activePlatform === 'android'" label="分组" min-width="100"><template #default="{ row }"><span class="group-badge" :class="{ ungrouped: !row.group }">{{ row.group || '未分组' }}</span></template></el-table-column>
+            <el-table-column label="连接状态" min-width="92"><template #default><span class="connection-status"><span class="online-dot"></span>在线</span></template></el-table-column>
+            <el-table-column label="执行状态" min-width="92"><template #default="{ row }"><span class="running-badge" :class="row.isRunning ? 'busy' : 'idle'"><el-icon v-if="row.isRunning"><Loading /></el-icon>{{ row.isRunning ? '执行中' : '空闲' }}</span></template></el-table-column>
+            <el-table-column label="当前任务" min-width="150"><template #default="{ row }"><span v-if="row.orderId" class="task-order-cell"><el-tooltip content="查看订单详情" placement="top"><button class="order-link task-order-link" @click="openOrder(row.orderId)">{{ row.orderId }}</button></el-tooltip><el-tooltip content="复制订单号" placement="top"><el-icon class="copy-icon" @click.stop="copyText(row.orderId)"><CopyDocument /></el-icon></el-tooltip></span><span v-else class="empty-value">-</span></template></el-table-column>
+            <el-table-column label="调度权限" min-width="90"><template #default="{ row }"><span class="permission-badge" :class="isWorkerAllowed(row) ? 'allowed' : 'blocked'">{{ isWorkerAllowed(row) ? '允许' : '未选中' }}</span></template></el-table-column>
+            <el-table-column label="连接时长" min-width="96"><template #default="{ row }">{{ formatDuration(row.connectedAt) }}</template></el-table-column>
+            <el-table-column label="最后心跳" min-width="96"><template #default="{ row }"><span class="heartbeat-value" :class="getHeartbeatClass(row.lastHeartbeat)">{{ formatHeartbeat(row.lastHeartbeat) }}</span></template></el-table-column>
+            <el-table-column label="操作" min-width="210" fixed="right" align="center"><template #default="{ row }"><div class="table-actions"><el-button v-if="row.platform === 'android'" size="small" plain @click="openAssignDialog(row)">设组</el-button><el-tooltip content="仅允许该 Worker 执行"><el-button size="small" plain @click="setOnlyWorker(row)">指定</el-button></el-tooltip><el-button size="small" type="danger" plain @click="disconnectWorker(row)">断开</el-button><el-button class="detail-action" size="small" @click="showDetail(row)">详情</el-button></div></template></el-table-column>
           </el-table>
         </div>
 
@@ -100,7 +102,7 @@
           <div v-for="row in pageWorkers" :key="row.id" class="mobile-worker-card">
             <div class="mobile-worker-top"><div class="mobile-worker-name"><strong>{{ row.workId }}</strong></div><span class="running-badge" :class="row.isRunning ? 'busy' : 'idle'">{{ row.isRunning ? '执行中' : '空闲' }}</span></div>
             <div class="mobile-worker-info"><div><span>租户</span><strong>{{ row.tenantId }}</strong></div><div><span>平台</span><strong>{{ row.platform }}</strong></div><div v-if="row.platform === 'android'"><span>设备号</span><strong class="mono">{{ row.deviceId || '-' }}</strong></div><div v-if="row.platform === 'android'"><span>付款账号</span><strong :class="{ 'unbound-text': !row.payAccount }">{{ row.payAccount || '未绑定' }}</strong></div><div v-if="row.platform === 'android'"><span>分组</span><strong>{{ row.group || '未分组' }}</strong></div><div><span>当前任务</span><strong v-if="row.orderId" class="mobile-task-order"><button class="order-link task-order-link" @click="openOrder(row.orderId)">{{ row.orderId }}</button><el-icon class="copy-icon" title="复制订单号" @click.stop="copyText(row.orderId)"><CopyDocument /></el-icon></strong><strong v-else>-</strong></div><div><span>调度权限</span><span class="permission-badge" :class="isWorkerAllowed(row) ? 'allowed' : 'blocked'">{{ isWorkerAllowed(row) ? '允许' : '未选中' }}</span></div><div><span>连接时长</span><strong>{{ formatDuration(row.connectedAt) }}</strong></div><div><span>最后心跳</span><strong class="heartbeat-value" :class="getHeartbeatClass(row.lastHeartbeat)">{{ formatHeartbeat(row.lastHeartbeat) }}</strong></div></div>
-            <div class="mobile-worker-actions"><el-button v-if="row.platform === 'android'" size="small" type="warning" plain @click="openAssignDialog(row)">设组</el-button><el-button size="small" type="primary" plain @click="setOnlyWorker(row)">指定执行</el-button><el-button class="detail-action" size="small" @click="showDetail(row)">详情</el-button><el-button size="small" type="danger" plain @click="disconnectWorker(row)">断开</el-button></div>
+            <div class="mobile-worker-actions"><el-button v-if="row.platform === 'android'" size="small" plain @click="openAssignDialog(row)">设组</el-button><el-button size="small" plain @click="setOnlyWorker(row)">指定执行</el-button><el-button class="detail-action" size="small" @click="showDetail(row)">详情</el-button><el-button size="small" type="danger" plain @click="disconnectWorker(row)">断开</el-button></div>
           </div>
           <el-empty v-if="pageWorkers.length === 0" description="暂无在线 Worker" />
         </div>
@@ -194,6 +196,11 @@
         当前租户：<strong>{{ configTenantId || '未选择' }}</strong>
         <span v-if="!configTenantId" class="config-tenant-hint">请先在左侧选择具体租户，再进行账号与设备管理</span>
       </div>
+      <div class="config-migrate-tip">
+        <el-icon><InfoFilled /></el-icon>
+        <span>人工充值单与支付宝扣除流水请至「财务管控 → 渠道资金」，在那里与其它渠道资金统一对账。</span>
+        <el-button size="small" type="primary" plain @click="gotoChannelFunds">前往财务管控</el-button>
+      </div>
       <el-tabs v-model="configActiveTab" class="config-tabs">
         <el-tab-pane label="支付宝账号与密码" name="alipay">
           <div class="threshold-panel">
@@ -238,111 +245,36 @@
           </el-table>
           <div class="config-footnote">设备列表包含离线设备；分组按设备号，派单按设备当前绑定的支付宝取支付密码，未绑定或未设密会导致支付失败。后绑覆盖、换绑不影响已有分组。</div>
         </el-tab-pane>
-        <el-tab-pane label="人工充值 · 余额流水" name="manual">
-          <div class="config-tenant manual-scope">
-            按当前登录租户记账与查询；扣的是<strong>支付宝账号余额</strong>，不是财务页的「租户预付余额 / 人工加款」。记账前需先在左侧选择具体租户以加载账号列表。
-          </div>
-
-          <div class="manual-form-panel">
-            <div class="manual-form-head"><strong>新建人工充值单</strong><span>手机人工支付完成后在此记账</span></div>
-            <div class="manual-form-grid">
-              <div class="manual-field"><span>支付宝账号</span>
-                <el-select v-model="manualForm.alipayAccount" filterable clearable placeholder="选择付款支付宝账号" :disabled="!configTenantId" class="manual-field-control">
-                  <el-option v-for="item in alipayAccounts" :key="item.alipayAccount" :label="`${item.alipayAccount}（${item.balanceText || '暂未获取'}）`" :value="item.alipayAccount" />
-                </el-select>
-              </div>
-              <div class="manual-field"><span>实付金额</span>
-                <el-input-number v-model="manualForm.amount" :min="0" :precision="2" :step="10" :controls="false" placeholder="大于 0 的金额" class="manual-field-control" />
-              </div>
-              <div class="manual-field"><span>设备号（可选）</span>
-                <el-select v-model="manualForm.deviceId" filterable allow-create default-first-option clearable placeholder="可留空，或选择 / 输入设备号" class="manual-field-control">
-                  <el-option v-for="item in androidDevices" :key="item.deviceId" :label="item.deviceId" :value="item.deviceId" />
-                </el-select>
-              </div>
-            </div>
-            <div class="manual-field manual-field-full"><span>备注（必填）</span><el-input v-model="manualForm.remark" placeholder="如：手机人工支付，订单备注 xxx" maxlength="200" clearable class="manual-field-control" @keyup.enter="submitManualRecharge" /></div>
-            <div class="manual-form-actions">
-              <el-button type="primary" :loading="manualSaving" :disabled="!configTenantId" @click="submitManualRecharge">提交记账</el-button>
-              <el-button @click="resetManualForm">清空</el-button>
-              <span v-if="!configTenantId" class="manual-form-tip">请先在左侧选择具体租户</span>
-            </div>
-            <div v-if="manualResult" class="manual-result">
-              记账成功 · 单号 <strong class="mono">{{ manualResult.rechargeNo || '-' }}</strong>
-              ｜ 扣前 <strong>{{ formatBalance(manualResult.beforeBalance) }}</strong>
-              ｜ 扣后 <strong>{{ formatBalance(manualResult.afterBalance) }}</strong>
-              <span v-if="manualResult.beforeBalance === null || manualResult.beforeBalance === undefined">（余额暂未获取，仍可记账）</span>
-            </div>
-          </div>
-
-          <div class="manual-sub-switch">
-            <el-button size="small" :type="manualSubView === 'orders' ? 'primary' : ''" @click="switchManualSubView('orders')">人工充值单</el-button>
-            <el-button size="small" :type="manualSubView === 'ledger' ? 'primary' : ''" @click="switchManualSubView('ledger')">支付宝扣除流水</el-button>
-          </div>
-
-          <template v-if="manualSubView === 'orders'">
-            <div class="config-toolbar manual-toolbar">
-              <el-input v-model="rechargeFilters.alipayAccount" :prefix-icon="Search" placeholder="支付宝账号" clearable />
-              <el-input v-model="rechargeFilters.deviceId" placeholder="设备号" clearable />
-              <el-date-picker v-model="rechargeFilters.dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD" format="YYYY-MM-DD" class="manual-date-range" />
-              <el-button type="primary" :icon="Search" @click="searchRecharge">查询</el-button>
-              <el-button :icon="Refresh" @click="resetRechargeFilters">重置</el-button>
-            </div>
-            <el-table :data="rechargeOrders" v-loading="rechargeLoading" max-height="420" stripe empty-text="暂无人工充值单">
-              <el-table-column label="人工单号" min-width="175"><template #default="{ row }"><span class="config-mask">{{ row.rechargeNo || '-' }}</span></template></el-table-column>
-              <el-table-column label="支付宝账号" min-width="150"><template #default="{ row }"><strong class="config-strong">{{ row.alipayAccount || '-' }}</strong></template></el-table-column>
-              <el-table-column label="金额" min-width="100" align="right"><template #default="{ row }"><span class="amount-strong">¥{{ formatMoney(row.amount) }}</span></template></el-table-column>
-              <el-table-column label="扣前 / 扣后" min-width="185"><template #default="{ row }"><div class="balance-pair"><span :class="{ 'balance-unknown-text': row.beforeBalance === null }">{{ formatBalance(row.beforeBalance) }}</span><span class="balance-arrow">→</span><span :class="{ 'balance-unknown-text': row.afterBalance === null }">{{ formatBalance(row.afterBalance) }}</span></div></template></el-table-column>
-              <el-table-column label="设备号" min-width="150"><template #default="{ row }"><span class="device-id">{{ row.deviceId || '-' }}</span></template></el-table-column>
-              <el-table-column label="备注" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.remark || '-' }}</template></el-table-column>
-              <el-table-column label="操作人" min-width="100"><template #default="{ row }">{{ row.operator || '-' }}</template></el-table-column>
-              <el-table-column label="时间" min-width="160"><template #default="{ row }">{{ formatBoundAt(row.createTime) }}</template></el-table-column>
-            </el-table>
-            <div class="manual-pagination"><span>共 {{ rechargeTotal }} 条</span><el-pagination v-model:current-page="rechargePagination.pageIndex" v-model:page-size="rechargePagination.pageSize" :total="rechargeTotal" :page-sizes="[10, 20, 50]" layout="sizes, prev, pager, next" background @size-change="loadRechargeOrders" @current-change="loadRechargeOrders" /></div>
-          </template>
-
-          <template v-else>
-            <div class="config-toolbar manual-toolbar">
-              <el-input v-model="ledgerFilters.alipayAccount" :prefix-icon="Search" placeholder="支付宝账号" clearable />
-              <el-select v-model="ledgerFilters.changeType" placeholder="变动类型" class="manual-type-select"><el-option label="全部类型" value="" /><el-option label="人工扣款" value="manual_deduct" /></el-select>
-              <el-date-picker v-model="ledgerFilters.dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD" format="YYYY-MM-DD" class="manual-date-range" />
-              <el-button type="primary" :icon="Search" @click="searchLedger">查询</el-button>
-              <el-button :icon="Refresh" @click="resetLedgerFilters">重置</el-button>
-            </div>
-            <el-table :data="alipayLedgerList" v-loading="ledgerLoading" max-height="420" stripe empty-text="暂无扣除流水">
-              <el-table-column label="关联单号" min-width="175"><template #default="{ row }"><span class="config-mask">{{ row.refNo || '-' }}</span></template></el-table-column>
-              <el-table-column label="支付宝账号" min-width="150"><template #default="{ row }"><strong class="config-strong">{{ row.alipayAccount || '-' }}</strong></template></el-table-column>
-              <el-table-column label="变动金额" min-width="110" align="right"><template #default="{ row }"><span :class="Number(row.amount) < 0 ? 'amount-negative' : 'amount-strong'">{{ Number(row.amount) < 0 ? '-¥' + formatMoney(Math.abs(row.amount)) : '¥' + formatMoney(row.amount) }}</span></template></el-table-column>
-              <el-table-column label="扣前 / 扣后" min-width="185"><template #default="{ row }"><div class="balance-pair"><span :class="{ 'balance-unknown-text': row.beforeBalance === null }">{{ formatBalance(row.beforeBalance) }}</span><span class="balance-arrow">→</span><span :class="{ 'balance-unknown-text': row.afterBalance === null }">{{ formatBalance(row.afterBalance) }}</span></div></template></el-table-column>
-              <el-table-column label="类型" min-width="105"><template #default="{ row }"><el-tag type="danger" effect="plain" size="small">{{ row.changeType === 'manual_deduct' ? '人工扣款' : (row.changeType || '-') }}</el-tag></template></el-table-column>
-              <el-table-column label="备注" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ row.remark || '-' }}</template></el-table-column>
-              <el-table-column label="操作人" min-width="100"><template #default="{ row }">{{ row.operator || '-' }}</template></el-table-column>
-              <el-table-column label="时间" min-width="160"><template #default="{ row }">{{ formatBoundAt(row.createTime) }}</template></el-table-column>
-            </el-table>
-            <div class="manual-pagination"><span>共 {{ ledgerTotal }} 条</span><el-pagination v-model:current-page="ledgerPagination.pageIndex" v-model:page-size="ledgerPagination.pageSize" :total="ledgerTotal" :page-sizes="[10, 20, 50]" layout="sizes, prev, pager, next" background @size-change="loadAlipayLedger" @current-change="loadAlipayLedger" /></div>
-          </template>
-
-          <div class="config-footnote">余额暂未获取时仍可记账，扣前 / 扣后显示「暂未获取」，流水 before/after 为 null；余额已知时按 balance − amount 扣除，不足则拒单。提交成功后会刷新该账号余额与两份列表。</div>
-        </el-tab-pane>
       </el-tabs>
     </el-drawer>
 
     <!-- 上游公司 · 绑组：按登录 Token 推断租户 -->
     <el-drawer v-model="priorityDrawerVisible" title="上游公司 · 绑组" size="860px" direction="rtl" append-to-body class="config-drawer priority-drawer">
       <div class="config-tenant priority-scope">
-        安卓派单优先级：<strong>充值平台绑定设备</strong> &gt; <strong>上游公司对应组</strong> &gt; 租户 schedule（auto / manual / group）。此处维护上游公司与本地组的绑定，按<strong>当前登录租户</strong>生效；充值平台的设备绑定请在「参数管控 → 平台」中配置。
+        <div class="priority-chain">
+          <span class="priority-chain-label">派单优先级</span>
+          <strong>充值平台绑定设备</strong>
+          <i class="priority-arrow">›</i>
+          <strong>上游公司对应组</strong>
+          <i class="priority-arrow">›</i>
+          <span>租户 schedule（auto / manual / group）</span>
+        </div>
+        <p class="priority-note">此处维护上游公司与本地组的绑定，按<strong>当前登录租户</strong>生效；充值平台的设备绑定请在「参数管控 → 平台」中配置。</p>
       </div>
-      <div class="config-toolbar">
-        <el-input v-model="companyKeyword" :prefix-icon="Search" placeholder="搜索公司编号 / 名称 / 已绑组" clearable />
+      <div class="config-toolbar priority-toolbar">
+        <el-input v-model="companyKeyword" :prefix-icon="Search" placeholder="搜索公司 / 编号 / 分组" clearable class="priority-search" />
         <el-button :icon="Refresh" :loading="companyLoading" @click="loadUpstreamCompanies">刷新</el-button>
-        <el-button type="primary" plain :loading="companySyncing" @click="syncUpstreamCompanies">同步公司</el-button>
+        <div class="priority-toolbar-actions">
+          <el-button type="primary" plain :loading="companySyncing" @click="syncUpstreamCompanies">同步公司</el-button>
+        </div>
       </div>
-      <el-table :data="filteredUpstreamCompanies" max-height="520" stripe empty-text="暂无上游公司，请先同步">
-        <el-table-column label="公司编号" min-width="135"><template #default="{ row }"><strong class="config-strong mono">{{ row.companyId || '-' }}</strong></template></el-table-column>
-        <el-table-column label="公司名称" min-width="155"><template #default="{ row }">{{ row.companyName || '-' }}</template></el-table-column>
-        <el-table-column label="状态" min-width="80"><template #default="{ row }"><el-tag effect="plain" size="small" :type="row.statusType">{{ row.statusText }}</el-tag></template></el-table-column>
-        <el-table-column label="已绑本地组" min-width="140"><template #default="{ row }"><span v-if="row.group" class="group-badge">{{ row.group }}</span><el-tag v-else type="info" effect="plain" size="small">未绑定</el-tag></template></el-table-column>
-        <el-table-column label="同步时间" min-width="155"><template #default="{ row }">{{ formatBoundAt(row.syncedAt) }}</template></el-table-column>
-        <el-table-column label="操作" min-width="205" fixed="right" align="center"><template #default="{ row }"><div class="config-actions">
+      <el-table :data="filteredUpstreamCompanies" max-height="520" stripe empty-text="暂无上游公司，请先同步" class="priority-table">
+        <el-table-column label="公司编号" min-width="90"><template #default="{ row }"><strong class="config-strong mono">{{ row.companyId || '-' }}</strong></template></el-table-column>
+        <el-table-column label="公司名称" min-width="165" show-overflow-tooltip><template #default="{ row }">{{ row.companyName || '-' }}</template></el-table-column>
+        <el-table-column label="状态" min-width="76"><template #default="{ row }"><el-tag effect="plain" size="small" :type="row.statusType">{{ row.statusText }}</el-tag></template></el-table-column>
+        <el-table-column label="已绑本地组" min-width="110"><template #default="{ row }"><span v-if="row.group" class="group-badge">{{ row.group }}</span><el-tag v-else type="info" effect="plain" size="small">未绑定</el-tag></template></el-table-column>
+        <el-table-column label="同步时间" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ formatBoundAt(row.syncedAt) }}</template></el-table-column>
+        <el-table-column label="操作" min-width="180" align="center"><template #default="{ row }"><div class="config-actions">
           <template v-if="row.editing">
             <el-select v-model="row.editGroup" size="small" clearable placeholder="选择本地组" class="company-group-select"><el-option v-for="g in workerGroups" :key="g.name" :label="g.name" :value="g.name" /></el-select>
             <el-button size="small" type="primary" :loading="companySavingId === row.companyId" @click="saveCompanyGroup(row)">保存</el-button>
@@ -354,7 +286,7 @@
           </template>
         </div></template></el-table-column>
       </el-table>
-      <div class="config-footnote">一组只能绑一家公司；解绑传 group: ""。同步需先在外部货源设置配置 companyListUrl，也可由上游推送 /open/api/v1/company_sync。buy 带 outerCompanyId 时按公司对应组覆盖组调度。</div>
+      <div class="config-footnote priority-footnote">一个本地组只能绑定一家上游公司，解绑后该公司的订单不再按组派单。列表为空时，请先确认上游已推送公司数据、或外部货源已配置公司列表，再点「同步公司」。</div>
     </el-drawer>
 
     <el-dialog v-model="passwordDialogVisible" title="设置支付密码" width="430px" class="fixed-body-dialog" align-center append-to-body :close-on-click-modal="false">
@@ -388,9 +320,9 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Link, Monitor, Iphone, User, UserFilled, Grid, Refresh, Search, CircleCheck, DataAnalysis, FullScreen, Operation, Aim, Plus, Check, Loading, InfoFilled, CopyDocument, Collection, Tools, Key } from '@element-plus/icons-vue'
+import { Connection, Link, Monitor, Iphone, User, UserFilled, Grid, Refresh, Search, CircleCheck, DataAnalysis, FullScreen, Aim, Plus, Check, Loading, InfoFilled, CopyDocument, Tools, Key } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, getAlipayBalanceThreshold, setAlipayBalanceThreshold, createManualRecharge, getManualRechargeList, getAlipayBalanceLedger, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
+import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, getAlipayBalanceThreshold, setAlipayBalanceThreshold, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
 
 const workers = ref([])
 const scheduleConfigs = ref({})
@@ -466,21 +398,6 @@ const balanceEnabled = ref(false)
 const thresholdInput = ref('')
 const thresholdLoading = ref(false)
 const thresholdSaving = ref(false)
-/* 人工充值单 · 支付宝余额扣除流水：按登录 Token 推断租户，不随左侧租户选择变化 */
-const manualForm = ref({ alipayAccount: '', amount: null, deviceId: '', remark: '' })
-const manualSaving = ref(false)
-const manualResult = ref(null)
-const manualSubView = ref('orders')
-const rechargeOrders = ref([])
-const rechargeTotal = ref(0)
-const rechargeLoading = ref(false)
-const rechargePagination = reactive({ pageIndex: 1, pageSize: 20 })
-const rechargeFilters = reactive({ alipayAccount: '', deviceId: '', dateRange: [] })
-const alipayLedgerList = ref([])
-const ledgerTotal = ref(0)
-const ledgerLoading = ref(false)
-const ledgerPagination = reactive({ pageIndex: 1, pageSize: 20 })
-const ledgerFilters = reactive({ alipayAccount: '', changeType: 'manual_deduct', dateRange: [] })
 const currentTime = ref(Date.now())
 const router = useRouter()
 let refreshTimer = null
@@ -731,22 +648,12 @@ watch(selectedTenant, value => {
   // 切换租户时清空配置缓存；抽屉打开则立即按新租户重新加载，避免残留/误改其他租户数据
   alipayAccounts.value = []
   androidDevices.value = []
-  // 记账表单的账号/设备来自上面两份列表，租户变了必须清掉，避免提交到不属于新租户的账号
-  manualForm.value.alipayAccount = ''
-  manualForm.value.deviceId = ''
-  manualResult.value = null
   if (configDrawerVisible.value) {
     loadAlipayAccounts()
     loadAndroidDevices()
   }
 })
 watch(activePlatform, value => localStorage.setItem(STORAGE_PLATFORM, value))
-// 切到「人工充值 · 余额流水」时才加载列表，避免每次打开抽屉都发多余请求
-watch(configActiveTab, tab => {
-  if (tab !== 'manual') return
-  if (manualSubView.value === 'orders') loadRechargeOrders()
-  else loadAlipayLedger()
-})
 
 async function disconnectWorker(worker) {
   try {
@@ -1235,164 +1142,21 @@ async function saveBalanceThreshold() {
   } finally { thresholdSaving.value = false }
 }
 
-/* ===== 人工充值单 · 支付宝余额扣除流水 ===== */
-function formatMoney(value) {
-  const num = Number(value)
-  return Number.isFinite(num) ? num.toFixed(2) : '-'
-}
 
-/** before/afterBalance 为 null 表示余额暂未获取，不能显示成 ¥0.00 */
-function formatBalance(value) {
-  if (value === null || value === undefined || value === '') return '暂未获取'
-  const num = Number(value)
-  return Number.isFinite(num) ? `¥${num.toFixed(2)}` : String(value)
-}
-
-function buildTimeParams(range) {
-  if (Array.isArray(range) && range.length === 2 && range[0] && range[1]) {
-    return { startTime: `${range[0]} 00:00:00`, endTime: `${range[1]} 23:59:59` }
-  }
-  return { startTime: '', endTime: '' }
-}
-
-/** 兼容 data.list[] / 顶层数组两种响应；total 缺失时退回本页条数 */
-function extractPagedList(res) {
-  const list = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
-  const rawTotal = Number(res?.total ?? res?.count ?? list.length)
-  return { list, total: Number.isFinite(rawTotal) ? rawTotal : list.length }
-}
-
-function resetManualForm() {
-  manualForm.value = { alipayAccount: '', amount: null, deviceId: '', remark: '' }
-  manualResult.value = null
-}
-
-async function submitManualRecharge() {
-  if (!configTenantId.value) return ElMessage.warning('请先在左侧选择具体租户，以加载支付宝账号')
-  const alipayAccount = manualForm.value.alipayAccount
-  if (!alipayAccount) return ElMessage.warning('请选择支付宝账号')
-  const amount = Number(manualForm.value.amount)
-  if (!Number.isFinite(amount) || amount <= 0) return ElMessage.warning('请输入大于 0 的实付金额')
-  const remark = manualForm.value.remark.trim()
-  if (!remark) return ElMessage.warning('备注必填')
-  if (manualSaving.value) return
-  manualSaving.value = true
-  try {
-    const payload = { alipayAccount, amount, remark }
-    const deviceId = String(manualForm.value.deviceId || '').trim()
-    if (deviceId) payload.deviceId = deviceId
-    const res = await createManualRecharge(payload)
-    manualResult.value = {
-      rechargeNo: String(res?.rechargeNo || ''),
-      beforeBalance: res?.beforeBalance ?? null,
-      afterBalance: res?.afterBalance ?? null,
-    }
-    manualForm.value.amount = null
-    manualForm.value.remark = ''
-    ElMessage.success('人工充值单记账成功')
-    // 文档要求：提交成功后刷新该账号 balance / balanceText，并同步两份列表
-    await Promise.all([loadAlipayAccounts(), loadRechargeOrders(), loadAlipayLedger()])
-  } catch (error) {
-    console.error('新建人工充值单失败:', error)
-    ElMessage.error(error?.message || '新建人工充值单失败')
-  } finally { manualSaving.value = false }
-}
-
-async function loadRechargeOrders() {
-  rechargeLoading.value = true
-  try {
-    const res = await getManualRechargeList({
-      alipayAccount: rechargeFilters.alipayAccount.trim(),
-      deviceId: rechargeFilters.deviceId.trim(),
-      ...buildTimeParams(rechargeFilters.dateRange),
-      pageIndex: rechargePagination.pageIndex,
-      pageSize: rechargePagination.pageSize,
-    })
-    const { list, total } = extractPagedList(res)
-    rechargeOrders.value = list.map(item => ({
-      rechargeNo: String(item.rechargeNo || ''),
-      alipayAccount: String(item.alipayAccount || ''),
-      deviceId: String(item.deviceId || ''),
-      amount: item.amount ?? 0,
-      beforeBalance: item.beforeBalance ?? null,
-      afterBalance: item.afterBalance ?? null,
-      remark: String(item.remark || ''),
-      operator: String(item.operator || ''),
-      createTime: item.createTime || '',
-    }))
-    rechargeTotal.value = total
-  } catch (error) {
-    console.error('读取人工充值单列表失败:', error)
-    ElMessage.error(error?.message || '读取人工充值单列表失败')
-  } finally { rechargeLoading.value = false }
-}
-
-async function loadAlipayLedger() {
-  ledgerLoading.value = true
-  try {
-    const res = await getAlipayBalanceLedger({
-      alipayAccount: ledgerFilters.alipayAccount.trim(),
-      changeType: ledgerFilters.changeType,
-      ...buildTimeParams(ledgerFilters.dateRange),
-      pageIndex: ledgerPagination.pageIndex,
-      pageSize: ledgerPagination.pageSize,
-    })
-    const { list, total } = extractPagedList(res)
-    alipayLedgerList.value = list.map(item => ({
-      refNo: String(item.refNo || ''),
-      alipayAccount: String(item.alipayAccount || ''),
-      amount: Number(item.amount ?? 0),
-      beforeBalance: item.beforeBalance ?? null,
-      afterBalance: item.afterBalance ?? null,
-      changeType: String(item.changeType || ''),
-      remark: String(item.remark || ''),
-      operator: String(item.operator || ''),
-      createTime: item.createTime || '',
-    }))
-    ledgerTotal.value = total
-  } catch (error) {
-    console.error('读取支付宝余额流水失败:', error)
-    ElMessage.error(error?.message || '读取支付宝余额流水失败')
-  } finally { ledgerLoading.value = false }
-}
-
-function searchRecharge() {
-  rechargePagination.pageIndex = 1
-  loadRechargeOrders()
-}
-
-function resetRechargeFilters() {
-  rechargeFilters.alipayAccount = ''
-  rechargeFilters.deviceId = ''
-  rechargeFilters.dateRange = []
-  searchRecharge()
-}
-
-function searchLedger() {
-  ledgerPagination.pageIndex = 1
-  loadAlipayLedger()
-}
-
-function resetLedgerFilters() {
-  ledgerFilters.alipayAccount = ''
-  ledgerFilters.changeType = 'manual_deduct'
-  ledgerFilters.dateRange = []
-  searchLedger()
-}
-
-function switchManualSubView(view) {
-  if (manualSubView.value === view) return
-  manualSubView.value = view
-  if (view === 'orders') loadRechargeOrders()
-  else loadAlipayLedger()
-}
-
-/** 账号列表「流水」：跳到人工充值 Tab 并预填账号，加载由 configActiveTab 的 watch 触发 */
+/** 账号列表「流水」：跳到财务管控 · 渠道资金，并带上账号预填扣除流水筛选 */
 function openAccountLedger(row) {
-  ledgerFilters.alipayAccount = row.alipayAccount
-  ledgerPagination.pageIndex = 1
-  manualSubView.value = 'ledger'
-  configActiveTab.value = 'manual'
+  const account = String(row?.alipayAccount || '')
+  configDrawerVisible.value = false
+  router.push({
+    name: 'Finance',
+    query: account ? { section: 'channel', alipayAccount: account } : { section: 'channel' },
+  })
+}
+
+/** 抽屉里的迁移入口：提示文案指向渠道资金，跳转必须直接落到该分区 */
+function gotoChannelFunds() {
+  configDrawerVisible.value = false
+  router.push({ name: 'Finance', query: { section: 'channel' } })
 }
 
 async function refreshData(showMessage = false) {
@@ -1475,7 +1239,7 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer); if (clockTime
 .stats-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin-bottom:22px}.stat-card{display:flex;align-items:center;gap:15px;min-width:0;min-height:116px;padding:20px;border: 1px solid var(--app-border);border-radius:16px;background: linear-gradient(145deg,var(--app-bg-elevated),var(--app-bg-subtle));box-shadow:0 7px 22px rgba(49,86,153,.055);transition:transform .2s,box-shadow .2s}.stat-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(49,86,153,.1)}.stat-icon{display:flex;align-items:center;justify-content:center;width:65px;height:65px;flex-shrink:0;border-radius:50%;font-size:29px}.stat-icon.blue{color:var(--app-accent-strong);background:var(--app-accent-soft)}.stat-icon.green{color:#13b969;background:#e7f8f0}.stat-icon.purple{color:var(--app-accent-strong);background:var(--app-accent-soft)}.stat-content{display:flex;flex-direction:column;gap:6px;min-width:0}.stat-title{font-size:12px;font-weight:500;color: var(--app-text-secondary)}.stat-number{font-size:27px;font-weight:700;line-height:1.2;color:var(--app-text-primary)}.stat-desc{color: var(--app-text-secondary);font-size:11px;white-space:nowrap}.green-text{color:#12ae62}.green-number{color:#0bad65}.running-stat{border-color:#d5f0e3;background:linear-gradient(135deg,var(--app-bg-elevated),#f2fbf7)}
 .main-layout{display:grid;grid-template-columns:292px minmax(0,1fr);align-items:stretch;gap:16px}.tenant-panel,.worker-panel{min-width:0;border: 1px solid var(--app-border);border-radius:17px;background: var(--app-bg-elevated);box-shadow:0 8px 26px rgba(49,86,153,.055)}.tenant-panel{display:flex;flex-direction:column;overflow:hidden}.worker-panel{overflow:hidden}.tenant-header{display:flex;align-items:center;justify-content:space-between;padding:19px 18px 12px}.panel-heading{display:flex;align-items:center;gap:9px;color: var(--app-text-primary);font-size:15px;font-weight:600}.panel-heading .el-icon{color: var(--app-text-secondary);font-size:18px}.icon-button{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--app-text-secondary);font-size:17px;cursor:pointer}.icon-button:hover{background:var(--app-accent-soft);color:var(--app-accent-strong)}.blue-button{color:#fff;background:var(--app-accent-gradient);box-shadow:0 3px 9px rgba(0,0,0,.18)}.blue-button:hover{color:#fff;background:var(--app-accent-strong)}.tenant-search{padding:4px 16px 14px}.tenant-search :deep(.el-input__wrapper){border-radius:9px;background: var(--app-bg-subtle);box-shadow:0 0 0 1px var(--app-border) inset}.tenant-list{flex:1;padding:0 12px 20px}.tenant-item{display:flex;align-items:center;gap:12px;min-height:72px;padding:12px 10px;border-bottom: 1px solid var(--app-border);border-radius:9px;cursor:pointer;transition:background .2s}.tenant-item:hover{background: var(--app-bg-subtle)}.tenant-item.active{background:var(--app-accent-soft);border-left:3px solid var(--app-accent)}.tenant-item.all-tenant{margin-bottom:7px;border-bottom:none}.tenant-avatar{display:flex;align-items:center;justify-content:center;width:35px;height:35px;flex-shrink:0;border-radius:50%;background:#eaf9f0}.tenant-avatar.all{color:var(--app-accent-strong);background:var(--app-accent-subtle);font-size:19px}.tenant-online-dot{width:10px;height:10px;border-radius:50%;background:#1ac36c;box-shadow:0 0 0 5px #d9f7e7}.tenant-info{display:flex;flex:1;flex-direction:column;gap:6px;min-width:0}.tenant-info strong{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:12px;font-weight:600;color: var(--app-text-primary)}.tenant-info small{color: var(--app-text-secondary);font-size:10px;font-weight:400}.tenant-info>span{color: var(--app-text-secondary);font-size:10px;white-space:nowrap}.tenant-count{color: var(--app-text-muted);font-size:11px}.tenant-footer{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:auto;padding:17px;border-top: 1px solid var(--app-border);color: var(--app-text-secondary);font-size:11px}.footer-dot,.online-dot{display:inline-block;width:8px;height:8px;flex-shrink:0;border-radius:50%;background:#16c477}
 .worker-tabs-header{display:flex;align-items:center;justify-content:space-between;min-height:64px;padding:0 20px;border-bottom: 1px solid var(--app-border)}.platform-tabs{display:flex;align-items:center;gap:10px;height:64px}.platform-tab{position:relative;display:flex;align-items:center;gap:9px;height:49px;padding:0 20px;border-radius:10px 10px 0 0;color:var(--app-text-regular);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer}.platform-tab .el-icon{font-size:18px}.platform-tab.active{background:var(--app-accent-soft);color:var(--app-accent-strong)}.platform-tab.active::after{position:absolute;right:0;bottom:0;left:0;height:3px;border-radius:3px 3px 0 0;background:var(--app-accent);content:''}.platform-count{font-size:11px}.worker-header-actions{display:flex;align-items:center;gap:15px}.auto-refresh{display:flex;align-items:center;gap:9px;color: var(--app-text-secondary);font-size:11px;white-space:nowrap}.rotating .el-icon{animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-.schedule-section{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom: 1px solid var(--app-border)}.schedule-title{display:flex;flex-direction:column;justify-content:center;gap:5px;width:86px;flex-shrink:0}.schedule-title strong{font-size:12px;color: var(--app-text-primary)}.schedule-title span{color: var(--app-text-secondary);font-size:10px;white-space:nowrap}.schedule-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;flex:1.35;min-width:0}.schedule-mode{display:flex;align-items:center;gap:8px;min-height:62px;padding:9px 10px;border: 1px solid var(--app-border);border-radius:10px;background: var(--app-bg-subtle);cursor:pointer;transition:all .2s}.schedule-mode.active{border-color:var(--app-accent-border);background:var(--app-accent-soft);box-shadow:0 0 0 1px var(--app-accent-subtle)}.schedule-mode.disabled{opacity:.55;cursor:not-allowed}.radio-circle{display:block;width:16px;height:16px;border:1.5px solid #b4c1d7;border-radius:50%;background: var(--app-bg-elevated);flex-shrink:0}.radio-circle.checked{border:5px solid var(--app-accent)}.mode-info{display:flex;flex-direction:column;gap:4px;min-width:0}.mode-info strong{color: var(--app-text-primary);font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.schedule-mode.active .mode-info strong{color:var(--app-accent-strong)}.mode-info span{color: var(--app-text-secondary);font-size:10px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mode-icon{margin-left:auto;color:#b6c4da;flex-shrink:0;font-size:16px}.schedule-selected{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;gap:10px;padding:9px 11px;border: 1px solid var(--app-border);border-radius:10px;background: var(--app-bg-subtle)}.selected-label{display:flex;align-items:center;gap:5px;flex-shrink:0;color: var(--app-text-primary);font-size:11px;font-weight:600;white-space:nowrap}.selected-label span{color: var(--app-text-secondary);font-weight:400}.selected-workers{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:32px}.selected-workers :deep(.el-tag){padding: 6px;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.selected-placeholder{color: var(--app-text-muted);font-size:11px}.schedule-selected>.el-button{flex-shrink:0}
+.schedule-section{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom: 1px solid var(--app-border)}.schedule-title{display:flex;flex-direction:column;justify-content:center;gap:5px;width:86px;flex-shrink:0}.schedule-title strong{font-size:12px;color: var(--app-text-primary)}.schedule-title span{color: var(--app-text-secondary);font-size:10px;white-space:nowrap}.schedule-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;flex:1.35;min-width:0}.schedule-mode{display:flex;align-items:center;gap:8px;min-height:62px;padding:9px 10px;border: 1px solid var(--app-border);border-radius:10px;background: var(--app-bg-subtle);cursor:pointer;transition:all .2s}.schedule-mode.active{border-color:var(--app-accent-border);background:var(--app-accent-soft);box-shadow:0 0 0 1px var(--app-accent-subtle)}.schedule-mode.disabled{opacity:.55;cursor:not-allowed}.radio-circle{display:block;width:16px;height:16px;border:1.5px solid #b4c1d7;border-radius:50%;background: var(--app-bg-elevated);flex-shrink:0}.radio-circle.checked{border:5px solid var(--app-accent)}.mode-info{display:flex;flex-direction:column;gap:4px;min-width:0}.mode-info strong{color: var(--app-text-primary);font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.schedule-mode.active .mode-info strong{color:var(--app-accent-strong)}.mode-info span{color: var(--app-text-secondary);font-size:10px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.schedule-selected{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;gap:10px;padding:9px 11px;border: 1px solid var(--app-border);border-radius:10px;background: var(--app-bg-subtle)}.selected-label{display:flex;align-items:center;gap:5px;flex-shrink:0;color: var(--app-text-primary);font-size:11px;font-weight:600;white-space:nowrap}.selected-label span{color: var(--app-text-secondary);font-weight:400}.selected-workers{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:32px}.selected-workers :deep(.el-tag){padding: 6px;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.selected-placeholder{color: var(--app-text-muted);font-size:11px}.schedule-selected>.el-button{flex-shrink:0}
 .worker-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 20px}.toolbar-left{display:flex;align-items:center;gap:10px}.worker-search{width:250px}.status-filter{width:125px}.toolbar-right{display:flex;align-items:center}.online-label{display:flex;align-items:center;gap:7px;color: var(--app-text-muted);font-size:11px;white-space:nowrap}.worker-table{padding:0 20px}.worker-table :deep(.el-table){--el-table-border-color: var(--app-border);--el-table-row-hover-bg-color:var(--app-accent-soft);color: var(--app-text-primary);font-size:12px}.worker-table :deep(.el-table td.el-table__cell){height:51px}.platform-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:7px;font-size:11px}.platform-badge.pc{color:var(--app-accent-strong);background:var(--app-accent-soft)}.platform-badge.android{color:#169c5c;background:#e7f8ed}.pay-account{font-size:11px;color:var(--app-text-secondary)}.connection-status{display:inline-flex;align-items:center;gap:7px;color:#10a85e;font-size:11px}.running-badge{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 10px;border-radius:7px;font-size:11px;white-space:nowrap}.running-badge.busy{color:var(--app-accent-strong);background:var(--app-accent-soft)}.running-badge.idle{color: var(--app-text-muted);background: var(--app-bg-subtle)}.order-link{color:var(--app-accent-strong);cursor:pointer;font-size:11px}.order-link:hover{text-decoration:underline}.empty-value{color:var(--app-text-placeholder)}.permission-badge{display:inline-flex;align-items:center;padding:5px 11px;border-radius:7px;font-size:11px}.permission-badge.allowed{color:#12a65f;background:#e5f8ed}.permission-badge.blocked{color:#7b89a2;background:#eef1f6}.table-actions{display:flex;align-items:center;justify-content:center;gap:5px}.table-actions .el-button{margin-left:0}.worker-id-cell{display:flex;align-items:center;gap:6px}.copy-icon{font-size:14px;color:var(--app-text-muted);cursor:pointer;transition:color .18s}.copy-icon:hover{color:var(--app-accent)}.pagination-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px 18px}.pagination-row>span{color: var(--app-text-secondary);font-size:11px}
 .group-filter{width:150px}.group-badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:7px;font-size:11px;color:var(--app-accent-strong);background:var(--app-accent-soft)}.group-badge.ungrouped{color:#7b89a2;background:#eef1f6}.group-create-row{display:flex;gap:10px;margin-bottom:16px}.group-create-row .el-input{flex:1}.group-list{max-height:max(160px,calc(100dvh - 250px));overflow-y:auto}.group-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--app-border)}.group-row-main{display:flex;flex-direction:column;gap:5px;min-width:0}.group-row-main strong{font-size:13px;color:var(--app-text-primary)}.group-row-main span{font-size:11px;color:var(--app-text-muted)}.group-row-actions{display:flex;gap:8px;flex-shrink:0}.assign-info{display:flex;flex-direction:column;gap:2px;margin-bottom:8px;padding:10px 12px;border:1px solid var(--app-border);border-radius:9px;background:var(--app-bg-subtle);font-size:12px;color:var(--app-text-secondary)}.assign-info>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0}.assign-info span{flex-shrink:0}.assign-info strong{color:var(--app-text-primary);font-weight:500;text-align:right;overflow-wrap:anywhere}.assign-hint{margin-bottom:12px;font-size:11px;color:var(--app-text-muted)}.assign-select{width:100%;margin-bottom:12px}.schedule-group-select{width:100%;max-width:260px}
 .selector-description{display:flex;align-items:flex-start;gap:8px;padding:13px;margin-bottom:18px;border-radius:9px;background:var(--app-accent-soft);color:var(--app-accent-strong);font-size:12px;line-height:1.7}.selector-description .el-icon{margin-top:3px;flex-shrink:0}.selector-header{display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom: 1px solid var(--app-border);background: var(--app-bg-subtle);color: var(--app-text-secondary);font-size:12px}.selector-list{max-height:max(160px,calc(100dvh - 310px));overflow-y:auto}.selector-item{display:flex;align-items:center;gap:12px;padding:14px 12px;border-bottom: 1px solid var(--app-border);cursor:pointer}.selector-item:hover{background: var(--app-bg-subtle)}.selector-worker-info{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}.selector-worker-info strong{font-size:12px;color: var(--app-text-primary);overflow-wrap:anywhere}.selector-worker-info span{color: var(--app-text-secondary);font-size:11px}
@@ -1496,7 +1260,7 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer); if (clockTime
 @media(max-width:1500px){.stats-grid{gap:12px}.stat-card{padding:15px}.stat-icon{width:52px;height:52px;font-size:24px}.main-layout{grid-template-columns:260px minmax(0,1fr)}.schedule-modes{min-width:0}}
 @media(max-width:1200px){.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.main-layout{grid-template-columns:220px minmax(0,1fr)}.tenant-info small{display:none}.hero-features{display:none}.hero-decoration{right:4%}.schedule-section{flex-wrap:wrap}.schedule-selected{flex-basis:100%}}
 @media(max-width:900px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.main-layout{grid-template-columns:1fr}.tenant-panel{max-height:250px}.tenant-list{overflow-y:auto}.tenant-footer{display:none}.hero-decoration{opacity:.5}}
-@media(max-width:700px){.hero-banner{min-height:110px;padding:20px;border-radius:13px}.hero-left{gap:12px}.hero-icon{width:42px;height:42px;font-size:22px}.hero-content h1{font-size:17px}.hero-content p{font-size:10px;line-height:1.6}.hero-live,.hero-decoration{display:none}.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat-card{min-height:95px;gap:10px;padding:13px;border-radius:12px}.stat-icon{width:39px;height:39px;font-size:19px}.stat-title{font-size:10px}.stat-number{font-size:21px}.stat-desc{font-size:9px}.running-stat{grid-column:span 2}.worker-tabs-header{padding:0 12px}.platform-tabs{gap:0}.platform-tab{gap:5px;padding:0 10px;font-size:11px}.platform-tab .el-icon{font-size:15px}.auto-refresh span{display:none}.worker-header-actions{gap:7px}.schedule-section{padding:14px;gap:10px}.schedule-title{width:100%}.schedule-modes{min-width:0;grid-template-columns:1fr}.schedule-mode{min-width:0}.mode-info strong{font-size:10px}.mode-info span{white-space:normal;font-size:9px}.mode-icon{display:none}.schedule-selected{flex-wrap:wrap}.selected-workers{flex-basis:100%}.schedule-selected>.el-button{margin-left:auto}.worker-toolbar{padding:14px;flex-wrap:wrap}.toolbar-left{width:100%}.worker-search{flex:1;min-width:0}.status-filter{width:110px}.worker-table{display:none}.mobile-worker-list{display:block;padding:0 14px}.pagination-row{justify-content:center;padding:0 14px 18px}.pagination-row>span,.pagination-row :deep(.el-pagination__sizes){display:none}}
+@media(max-width:700px){.hero-banner{min-height:110px;padding:20px;border-radius:13px}.hero-left{gap:12px}.hero-icon{width:42px;height:42px;font-size:22px}.hero-content h1{font-size:17px}.hero-content p{font-size:10px;line-height:1.6}.hero-live,.hero-decoration{display:none}.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat-card{min-height:95px;gap:10px;padding:13px;border-radius:12px}.stat-icon{width:39px;height:39px;font-size:19px}.stat-title{font-size:10px}.stat-number{font-size:21px}.stat-desc{font-size:9px}.running-stat{grid-column:span 2}.worker-tabs-header{padding:0 12px}.platform-tabs{gap:0}.platform-tab{gap:5px;padding:0 10px;font-size:11px}.platform-tab .el-icon{font-size:15px}.auto-refresh span{display:none}.worker-header-actions{gap:7px}.schedule-section{padding:14px;gap:10px}.schedule-title{width:100%}.schedule-modes{min-width:0;grid-template-columns:1fr}.schedule-mode{min-width:0}.mode-info strong{font-size:10px}.mode-info span{white-space:normal;font-size:9px}.schedule-selected{flex-wrap:wrap}.selected-workers{flex-basis:100%}.schedule-selected>.el-button{margin-left:auto}.worker-toolbar{padding:14px;flex-wrap:wrap}.toolbar-left{width:100%}.worker-search{flex:1;min-width:0}.status-filter{width:110px}.worker-table{display:none}.mobile-worker-list{display:block;padding:0 14px}.pagination-row{justify-content:center;padding:0 14px 18px}.pagination-row>span,.pagination-row :deep(.el-pagination__sizes){display:none}}
 @media(max-width:380px){.stat-card{padding:10px}.stat-icon{width:33px;height:33px;font-size:17px}.platform-tab{padding:0 7px}}
 
 .link-page{padding:18px 22px 30px}
@@ -1546,6 +1310,61 @@ onUnmounted(() => { if (refreshTimer) clearInterval(refreshTimer); if (clockTime
 .worker-table :deep(.el-table__body-wrapper tr.el-table__row--striped td.el-table-fixed-column--right){background-color:var(--app-bg-subtle)!important}
 .worker-table :deep(.el-table__body-wrapper tr.hover-row td.el-table-fixed-column--right),
 .worker-table :deep(.el-table__body-wrapper tr:hover td.el-table-fixed-column--right){background-color:var(--app-bg-hover)!important}
+
+/* ==================================================
+   桌面端第二轮视觉紧凑（纯样式，不改任何交互与数据）
+   目标：压缩 Banner / 统计卡 / 调度区高度，收窄左栏，
+   把首屏空间让给 Worker 表格；移动端(≤700px)不受影响
+   ================================================== */
+@media(min-width:701px){
+  .link-page{padding:14px 20px 24px}
+  /* Banner：压低高度、缩小图标与标题，装饰元素保持不变 */
+  .hero-banner{min-height:76px;padding:12px 24px;margin-bottom:12px;border-radius:14px}
+  .hero-left{gap:14px}
+  .hero-icon{width:42px;height:42px;font-size:22px;border-radius:12px}
+  .hero-content h1{font-size:20px}
+  .hero-content p{margin-top:4px;font-size:11px;line-height:1.5}
+  .hero-features{gap:8px;padding:10px 14px}
+  /* 统计卡：五张卡整体压扁，数字与说明收紧 */
+  .stats-grid{gap:12px;margin-bottom:12px}
+  .stat-card{min-height:74px;padding:12px 14px;gap:12px;border-radius:13px}
+  .stat-icon{width:42px;height:42px;font-size:22px}
+  .stat-content{gap:4px}
+  .stat-number{font-size:22px}
+  .stat-desc{font-size:10px}
+  /* 左侧租户栏收窄，把宽度还给右侧表格 */
+  .main-layout{grid-template-columns:248px minmax(0,1fr);gap:12px}
+  .tenant-header{padding:14px 16px 10px}
+  .tenant-item{min-height:64px;padding:10px}
+  .tenant-footer{padding:12px}
+  /* 调度策略区：此前被压到 48px / 8px，radio + 两行描述 + 操作按钮根本塞不下，
+     文字被裁切、图标挤在角落，反而显乱。回到可呼吸的高度，并用
+     「淡底配置带 + 浮起白卡 + 右侧操作组」把配置 / 查询 / 数据三层拉开。 */
+  .schedule-section{
+    padding:12px 16px;
+    gap:12px;
+    align-items:stretch;
+    background:var(--app-bg-subtle);
+    box-shadow:inset 3px 0 0 var(--app-accent);
+    border-bottom:1px solid var(--app-border);
+  }
+  .schedule-title{width:92px}
+  .schedule-modes{grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
+  .schedule-mode,.schedule-selected{min-height:60px;background:var(--app-bg-elevated)}
+  .mode-info span{line-height:1.45}
+  .worker-toolbar{border-bottom:1px solid var(--app-border)}
+}
+
+/* 层级梳理补充：执行范围右侧操作组独立成块，在线状态做成轻量 chip，
+   避免控件顺着自然流散落一整行。 */
+.schedule-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;margin-left:auto}
+.schedule-actions .el-button,.schedule-actions .el-tag{flex-shrink:0}
+.online-label{padding:5px 10px;border:1px solid var(--app-border);border-radius:999px;background:var(--app-bg-subtle)}
+
+/* 窄桌面(701~1500px)左栏再收一点，避免挤压表格 */
+@media(min-width:701px) and (max-width:1500px){
+  .main-layout{grid-template-columns:232px minmax(0,1fr)}
+}
 </style>
 
 <!-- 深色主题覆盖（非 scoped）：链接管控统计卡片统一深灰底，浅色模式保持原样 -->
@@ -1570,9 +1389,9 @@ html.dark .worker-table .el-table {
   --el-table-current-row-bg-color: var(--app-bg-subtle);
 }
 
-/* 深色调度卡片与结果面板：避免亮蓝卡片在深色背景中突兀 */
+/* 深色调度卡片与结果面板：配置带是 --app-bg-subtle，卡片需更亮一档才浮得起来 */
 html.dark .schedule-mode {
-  background: var(--app-bg-subtle);
+  background: var(--app-bg-elevated);
   border-color: var(--app-border);
 }
 
@@ -1582,13 +1401,12 @@ html.dark .schedule-mode.active {
   box-shadow: 0 0 0 1px var(--app-accent-subtle);
 }
 
-html.dark .schedule-mode.active .mode-info strong,
-html.dark .schedule-mode.active .mode-icon {
+html.dark .schedule-mode.active .mode-info strong {
   color: var(--app-accent-strong);
 }
 
 html.dark .schedule-selected {
-  background: var(--app-bg-subtle);
+  background: var(--app-bg-elevated);
   border-color: var(--app-border);
 }
 
@@ -1685,46 +1503,40 @@ html.dark .permission-badge.blocked {
 .config-drawer .group-badge.ungrouped { color: var(--app-text-secondary); background: var(--app-bg-hover); }
 .config-drawer .copy-icon { font-size: 14px; color: var(--app-text-muted); cursor: pointer; }
 .config-drawer .copy-icon:hover { color: var(--app-accent-strong); }
-/* 人工充值单 · 支付宝余额扣除流水 */
-.manual-scope { margin-bottom: 12px; line-height: 1.7; }
-.manual-scope strong { color: var(--app-text-primary); }
-.manual-form-panel { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--app-border); border-radius: 9px; background: var(--app-bg-subtle); }
-.manual-form-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
-.manual-form-head strong { font-size: 13px; color: var(--app-text-primary); }
-.manual-form-head span { font-size: 11px; color: var(--app-text-muted); }
-.manual-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
-.manual-field { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.manual-field > span { width: 96px; flex: none; font-size: 12px; color: var(--app-text-secondary); }
-.manual-field-control { flex: 1; min-width: 0; }
-.manual-field-full { margin-top: 10px; }
-.manual-form-actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.manual-form-tip { font-size: 11px; color: #b7791f; }
-.manual-result { margin-top: 10px; padding: 8px 10px; border-radius: 7px; font-size: 11px; line-height: 1.7; color: var(--app-text-secondary); background: var(--app-bg-hover); }
-.manual-result strong { color: var(--app-text-primary); }
-.manual-result .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
-.manual-sub-switch { display: flex; gap: 8px; margin-bottom: 12px; }
-.manual-sub-switch .el-button { margin-left: 0; }
-.manual-toolbar .el-input { width: 170px; }
-.manual-toolbar .el-select { width: 150px; }
-.manual-toolbar .manual-type-select { width: 140px; }
-.manual-date-range { width: 240px; }
-.manual-pagination { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 11px; color: var(--app-text-muted); }
-.amount-strong { font-weight: 600; color: var(--app-text-primary); }
-.amount-negative { font-weight: 600; color: var(--el-color-danger); }
-.balance-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--app-text-secondary); }
-.balance-arrow { color: var(--app-text-muted); }
-.balance-unknown-text { color: var(--app-text-muted); }
+/* 抽屉内迁移提示：人工记账与扣除流水已至「财务管控 → 渠道资金」 */
+.config-drawer .config-migrate-tip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 13px;
+  border: 1px solid var(--app-accent-border);
+  border-radius: 9px;
+  background: var(--app-accent-soft);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--app-text-secondary);
+}
+.config-drawer .config-migrate-tip .el-icon { flex: none; color: var(--app-accent-strong); font-size: 15px; }
+.config-drawer .config-migrate-tip span { flex: 1; min-width: 0; }
+.config-drawer .config-migrate-tip .el-button { flex: none; }
 /* 上游公司 · 绑组抽屉 */
-.priority-scope { line-height: 1.7; white-space: normal; }
-.priority-scope strong { color: var(--app-text-primary); }
-.company-group-select { width: 128px; }
+.priority-drawer .priority-scope { display: block; line-height: 1.7; white-space: normal; }
+.priority-drawer .priority-scope strong { color: var(--app-text-primary); font-weight: 600; }
+.priority-drawer .priority-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--app-text-secondary); }
+.priority-drawer .priority-chain-label { padding: 2px 8px; border-radius: 6px; background: var(--app-accent-soft); color: var(--app-accent-strong); font-size: 11px; font-weight: 600; }
+.priority-drawer .priority-arrow { color: var(--app-accent-strong); font-size: 15px; font-style: normal; line-height: 1; }
+.priority-drawer .priority-note { margin: 0; font-size: 12px; line-height: 1.7; }
+.priority-drawer .config-toolbar .priority-search { width: 240px; }
+.priority-drawer .priority-toolbar-actions { margin-left: auto; }
+.priority-drawer .config-actions { flex-wrap: wrap; }
+.priority-drawer .priority-footnote { margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--app-border); line-height: 1.7; }
+.priority-drawer .company-group-select { width: 128px; }
 @media(max-width:700px){
   .config-toolbar .el-input{width:100%}
   .config-toolbar .el-select{flex:1;min-width:120px}
-  .company-group-select{width:110px}
-  .manual-form-grid{grid-template-columns:1fr}
-  .manual-field>span{width:86px}
-  .manual-date-range{width:100%}
-  .manual-pagination{flex-direction:column;align-items:flex-start;gap:8px}
+  .priority-drawer .config-toolbar .priority-search{width:100%}
+  .priority-drawer .priority-toolbar-actions{margin-left:0;width:100%}
+  .priority-drawer .company-group-select{width:110px}
 }
 </style>

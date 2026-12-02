@@ -8,6 +8,7 @@
       direction="rtl"
       destroy-on-close
       class="detail-drawer"
+      @closed="clearStatusCorrectPassword"
   >
     <!-- 抽屉头部：标题 + 当前页内上一单/下一单切换 -->
     <template #header>
@@ -46,7 +47,7 @@
     </div>
 
     <template v-else-if="detailOrder">
-      <el-tabs v-model="detailActiveTab" class="detail-tabs">
+      <el-tabs v-model="detailActiveTab" class="detail-tabs" @tab-change="handleDetailTabChange">
         <el-tab-pane label="订单详情" name="detail" class="detail-tab-pane">
           <div class="detail-card">
 
@@ -173,12 +174,18 @@
         <div class="detail-grid detail-grid-rows">
           <div class="detail-item">
             <span class="detail-label">MEO 状态</span>
-            <strong class="detail-code-value">{{ resolveStatusLabel(detailOrder.meoStatusText, detailOrder.meoStatus, MEO_STATUS_TEXT_MAP) }}</strong>
+            <strong :class="['detail-status-value', `is-${resolveStatusInfo(detailOrder.meoStatusText, detailOrder.meoStatus, MEO_STATUS_MAP).type}`]">
+              <span class="detail-status-dot"></span>
+              {{ resolveStatusInfo(detailOrder.meoStatusText, detailOrder.meoStatus, MEO_STATUS_MAP).text }}
+            </strong>
           </div>
 
           <div class="detail-item">
             <span class="detail-label">后台状态</span>
-            <strong class="detail-code-value">{{ resolveStatusLabel(detailOrder.adminStatusText, detailOrder.adminStatus, ADMIN_STATUS_TEXT_MAP) }}</strong>
+            <strong :class="['detail-status-value', `is-${resolveStatusInfo(detailOrder.adminStatusText, detailOrder.adminStatus, ADMIN_STATUS_MAP).type}`]">
+              <span class="detail-status-dot"></span>
+              {{ resolveStatusInfo(detailOrder.adminStatusText, detailOrder.adminStatus, ADMIN_STATUS_MAP).text }}
+            </strong>
           </div>
 
           <div class="detail-item">
@@ -807,215 +814,168 @@
 
       <!-- =========================
            表格区
-           纵向滚动仍由页面承担，横向滚动在 .order-scroll 内；
-           表头因此单独提到滚动容器外（吸顶），滚动时同步 scrollLeft 与表体对齐
+           PC 用 el-table：表头固定、横向滚动对齐由组件内部处理，
+           这里只补一层「页面级吸顶」，让表头继续贴在导航栏下方。
+           移动端仍是手写卡片（信息密度与操作方式不同，不适合表格）。
            ========================= -->
       <div class="table-shell" :class="{ 'is-compact': compactMode }">
 
-        <!-- 吸顶表头 -->
-        <div class="table-sticky-head">
-          <div ref="tableHeadRef" class="table-head-inner">
-            <div class="table-header">
-              <div class="col order-col">订单信息</div>
-              <div class="col platform-col">平台</div>
-              <div class="col tenant-col">租户</div>
-              <div class="col account-col">充值账号</div>
-              <div class="col amount-col">充值金额</div>
-              <div class="col status-col">状态</div>
-              <div class="col step-col">执行进度</div>
-              <div class="col time-col">创建时间</div>
-              <div class="col action-col">操作</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 横向滚动主体 -->
-        <div
-            ref="orderScrollRef"
-            class="order-scroll"
-            @scroll="syncTableHeadScroll"
-        >
-
-          <!-- =========================
-               PC 表格
-               ========================= -->
-          <div class="desktop-table">
-
-          <div
-              v-for="item in filteredOrders"
-              :key="item.id"
-              class="table-row"
-              :class="{ 'is-active': activeOrderId === item.id }"
+        <!-- PC 表格 -->
+        <div class="desktop-table">
+          <el-table
+              ref="orderTableRef"
+              :data="filteredOrders"
+              v-loading="loadingOrders"
+              stripe
+              :row-class-name="getOrderRowClassName"
+              empty-text="暂无订单"
+              class="order-el-table"
           >
-
-            <!-- 订单：前缀弱化、尾号加亮，尾号区悬停可复制 -->
-            <div class="col order-col">
-
-              <div class="order-main">
-                <span class="order-no" :title="item.orderNo">
-                  <span class="code-prefix">{{ item.orderNoPrefix }}</span><span class="code-tail">{{ item.orderNoTail }}</span>
-                  <el-icon
-                      class="copy-icon"
-                      title="复制主订单号"
-                      @click.stop="copyText(item.orderNo)"
-                  >
-                    <CopyDocument />
-                  </el-icon>
-                </span>
-
-                <div class="order-sub-info">
-                  <span>ID {{ item.id }}</span>
-
-                  <span v-if="item.subOrderId" class="sub-order-line" :title="item.subOrderId">
-                    子单<span class="code-prefix">{{ item.subOrderIdPrefix }}</span><span class="code-tail">{{ item.subOrderIdTail }}</span>
+            <el-table-column label="订单信息" min-width="240">
+              <template #default="{ row }">
+                <div class="order-main">
+                  <span class="order-no" :title="row.orderNo">
+                    <span class="code-prefix">{{ row.orderNoPrefix }}</span><span class="code-tail">{{ row.orderNoTail }}</span>
                     <el-icon
                         class="copy-icon"
-                        title="复制子单号"
-                        @click.stop="copyText(item.subOrderId)"
+                        title="复制主订单号"
+                        @click.stop="copyText(row.orderNo)"
                     >
                       <CopyDocument />
                     </el-icon>
                   </span>
+
+                  <div class="order-sub-info">
+                    <span>ID {{ row.id }}</span>
+                    <span v-if="row.subOrderId" class="sub-order-line" :title="row.subOrderId">
+                      子单<span class="code-prefix">{{ row.subOrderIdPrefix }}</span><span class="code-tail">{{ row.subOrderIdTail }}</span>
+                      <el-icon
+                          class="copy-icon"
+                          title="复制子单号"
+                          @click.stop="copyText(row.subOrderId)"
+                      >
+                        <CopyDocument />
+                      </el-icon>
+                    </span>
+                  </div>
                 </div>
+              </template>
+            </el-table-column>
 
-              </div>
-
-            </div>
-
-            <div class="col platform-col">
-              <span class="platform-tag" :class="`platform-${item.platform}`">
-                {{ getPlatformText(item.platform) }}
-              </span>
-            </div>
-
-            <div class="col tenant-col">
-              <span class="tenant-tag">{{ item.tenantId }}</span>
-            </div>
-
-
-            <!-- 账号：悬停可复制 -->
-            <div class="col account-col">
-              <div class="account">
-                <span class="account-text" :title="item.account || '-'">{{ item.account || '-' }}</span>
-                <el-icon
-                    v-if="item.account"
-                    class="copy-icon"
-                    title="复制充值账号"
-                    @click.stop="copyText(item.account)"
-                >
-                  <CopyDocument />
-                </el-icon>
-              </div>
-            </div>
-
-
-            <!-- 金额：右对齐，整数突出、小数弱化，四位精度完整保留 -->
-            <div class="col amount-col">
-              <strong class="amount" :title="`¥${Number(item.amount ?? 0).toFixed(4)}`">
-                <span class="amount-yen">¥</span><span class="amount-int">{{ item.amountInt }}</span><span class="amount-frac-main">{{ item.amountFracMain }}</span><span class="amount-frac-zero">{{ item.amountFracZero }}</span>
-              </strong>
-            </div>
-
-
-            <!-- 状态 -->
-            <div class="col status-col order-status-group">
-
-              <!-- 外部渠道状态：主状态 -->
-              <span
-                  class="channel-status"
-                  :class="getExternalStatusInfo(item.externalStatus).type"
-              >
-                <span class="status-dot"></span>
-                 {{ getExternalStatusInfo(item.externalStatus).text }}
+            <el-table-column label="平台" min-width="84">
+              <template #default="{ row }">
+                <span class="platform-tag" :class="`platform-${row.platform}`">
+                  {{ getPlatformText(row.platform) }}
                 </span>
+              </template>
+            </el-table-column>
 
-              <!-- 整个订单状态：辅助状态 -->
-              <span
-                  class="order-sub-status"
-                  :class="getOrderStatusInfo(item.statusValue).type"
-              >
-                  {{ getOrderStatusInfo(item.statusValue).text }}
-                </span>
+            <el-table-column label="租户" min-width="72">
+              <template #default="{ row }">
+                <span class="tenant-tag">{{ row.tenantId }}</span>
+              </template>
+            </el-table-column>
 
-            </div>
+            <el-table-column label="充值账号" min-width="168">
+              <template #default="{ row }">
+                <div class="account">
+                  <span class="account-text" :title="row.account || '-'">{{ row.account || '-' }}</span>
+                  <el-icon
+                      v-if="row.account"
+                      class="copy-icon"
+                      title="复制充值账号"
+                      @click.stop="copyText(row.account)"
+                  >
+                    <CopyDocument />
+                  </el-icon>
+                </div>
+              </template>
+            </el-table-column>
 
+            <el-table-column label="充值金额" min-width="112" align="right">
+              <template #default="{ row }">
+                <strong class="amount" :title="`¥${Number(row.amount ?? 0).toFixed(4)}`">
+                  <span class="amount-yen">¥</span><span class="amount-int">{{ row.amountInt }}</span><span class="amount-frac-main">{{ row.amountFracMain }}</span><span class="amount-frac-zero">{{ row.amountFracZero }}</span>
+                </strong>
+              </template>
+            </el-table-column>
 
-            <!-- 执行进度 -->
-            <div class="col step-col">
-              <div class="step-info">
-                <span class="step-number">{{ item.meoStep || 0 }}/8</span>
-                <span class="step-title">{{ item.currentStepTitle }}</span>
-              </div>
-            </div>
+            <el-table-column label="状态" min-width="132">
+              <template #default="{ row }">
+                <div class="order-status-group">
+                  <span
+                      class="channel-status"
+                      :class="getExternalStatusInfo(row.externalStatus).type"
+                  >
+                    <span class="status-dot"></span>
+                    {{ getExternalStatusInfo(row.externalStatus).text }}
+                  </span>
+                  <span
+                      class="order-sub-status"
+                      :class="getOrderStatusInfo(row.statusValue).type"
+                  >
+                    {{ getOrderStatusInfo(row.statusValue).text }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
 
-            <!-- 创建时间 -->
-            <div class="col time-col">
-              <span class="create-time">{{ item.createTime }}</span>
-            </div>
+            <el-table-column label="执行进度" min-width="152">
+              <template #default="{ row }">
+                <div class="step-info">
+                  <span class="step-number">{{ row.meoStep || 0 }}/8</span>
+                  <span class="step-title">{{ row.currentStepTitle }}</span>
+                </div>
+              </template>
+            </el-table-column>
 
-            <!-- 操作 -->
-            <div class="col action-col">
+            <el-table-column label="创建时间" min-width="168">
+              <template #default="{ row }">
+                <span class="create-time">{{ row.createTime }}</span>
+              </template>
+            </el-table-column>
 
-              <!--              <el-button type="primary" link @click="openProgressDialog(item)">-->
-              <!--                查看进度-->
-              <!--              </el-button>-->
+            <el-table-column label="操作" min-width="208" align="right">
+              <template #default="{ row }">
+                <div class="action-col">
+                  <el-button
+                      v-if="row.externalStatus === 0 && row.meoStatus === 1 && row.statusValue === 1"
+                      class="row-action row-action--push"
+                      type="success"
+                      link
+                      :loading="pushingId === row.id"
+                      :disabled="pushingId === row.id"
+                      @click.stop="handlePushExecute(row)"
+                  >
+                    {{ pushingId === row.id ? '推送中...' : '推送执行' }}
+                  </el-button>
 
-              <!-- 新增：充值中才显示，打开外部页面 -->
-              <!--              <el-button-->
-              <!--                  v-if="item.status === 'processing'"-->
-              <!--                  type="success"-->
-              <!--                  link-->
-              <!--                  @click="openExternalPage(item)"-->
-              <!--              >-->
-              <!--                打开充值页-->
-              <!--              </el-button>-->
-              <el-button
-                  v-if="item.externalStatus === 0 && item.meoStatus === 1 && item.statusValue === 1"
-                  class="row-action row-action--push"
-                  type="success"
-                  link
-                  :loading="pushingId === item.id"
-                  :disabled="pushingId === item.id"
-                  @click.stop="handlePushExecute(item)"
-              >
-                {{ pushingId === item.id ? '推送中...' : '推送执行' }}
-              </el-button>
+                  <el-button
+                      class="row-action row-action--detail"
+                      type="primary"
+                      link
+                      @click.stop="openDetailDialog(row)"
+                  >
+                    详情
+                  </el-button>
 
-              <el-button
-                  class="row-action row-action--detail"
-                  type="primary"
-                  link
-                  @click.stop="openDetailDialog(item)"
-              >
-                详情
-              </el-button>
-              <!-- 仅充值中显示矫正按钮 -->
-              <el-button
-                  v-if="item.status === 'processing'"
-                  class="row-action row-action--correct"
-                  type="warning"
-                  link
-                  :loading="correctingId === item.id"
-                  @click.stop="handleCorrectResult(item)"
-              >
-                矫正结果
-              </el-button>
-            </div>
-
-          </div>
-
-
-          <!-- 空数据 -->
-          <div v-if="!filteredOrders.length && !loadingOrders" class="empty-state">
-            <el-empty description="暂无订单"/>
-          </div>
-
+                  <el-button
+                      v-if="row.status === 'processing'"
+                      class="row-action row-action--correct"
+                      type="warning"
+                      link
+                      :loading="correctingId === row.id"
+                      @click.stop="handleCorrectResult(row)"
+                  >
+                    矫正结果
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
 
-
-        <!-- =========================
-             手机卡片
-             ========================= -->
+        <!-- 手机卡片：移动端专用，PC 隐藏 -->
         <div class="mobile-orders">
           <div v-for="item in filteredOrders" :key="item.id" class="mobile-order-card">
             <div class="mobile-order-top">
@@ -1140,8 +1100,6 @@
           </div>
 
         </div>
-
-        </div><!-- /.order-scroll -->
 
       <!-- 分页栏：移出横向滚动容器，横向滚动时保持不动 -->
       <div class="home-pagination" v-if="listTotal > 0">
@@ -1810,21 +1768,12 @@ const refreshing = ref(false)
 /* ==================================================
    滚动
    ================================================== */
-const orderScrollRef = ref(null)
+/* el-table 实例：密度切换后手动触发布局重算 */
+const orderTableRef = ref(null)
+
+/* 筛选栏吸顶高度：表头 sticky 的 top 偏移需要跟着筛选栏实际高度走 */
 const orderToolsStickyRef = ref(null)
 const stickyFilterHeight = ref(0)
-
-/* 吸顶表头：位于横向滚动容器之外，靠 scrollLeft 同步位置 */
-const tableHeadRef = ref(null)
-
-/* 列表密度：紧凑 / 舒适，记到本地，下次进来自动恢复 */
-const DENSITY_STORAGE_KEY = 'home_table_density'
-const compactMode = ref(false)
-
-/* 当前查看（或刚查看过）的订单行：关闭详情后仍保留高亮 */
-const activeOrderId = ref(null)
-
-let tableHeadFrame = 0
 let orderToolsResizeObserver = null
 
 function updateStickyFilterHeight() {
@@ -1834,25 +1783,16 @@ function updateStickyFilterHeight() {
   }
 }
 
-/**
- * 表头与表体横向对齐：
- * 表体在 .order-scroll 里横向滚动，表头在容器外，用反向位移抵消
- */
-function syncTableHeadScroll() {
-  if (tableHeadFrame) return
+/* 列表密度：紧凑 / 舒适，记到本地，下次进来自动恢复 */
+const DENSITY_STORAGE_KEY = 'home_table_density'
+const compactMode = ref(false)
 
-  tableHeadFrame = requestAnimationFrame(() => {
-    tableHeadFrame = 0
+/* 当前查看（或刚查看过）的订单行：关闭详情后仍保留高亮 */
+const activeOrderId = ref(null)
 
-    const scrollEl = orderScrollRef.value
-    const headEl = tableHeadRef.value
-
-    if (!scrollEl || !headEl) return
-
-    // 表头宽度跟随表体内容宽度，避免列错位
-    headEl.style.width = `${scrollEl.scrollWidth}px`
-    headEl.style.transform = `translateX(${-scrollEl.scrollLeft}px)`
-  })
+/** el-table 行类名：详情抽屉打开时高亮对应订单 */
+function getOrderRowClassName({ row }) {
+  return String(row.id) === String(activeOrderId.value) ? 'is-active' : ''
 }
 
 /* 切换列表密度 */
@@ -1868,24 +1808,9 @@ function toggleCompactDensity() {
     console.error('保存列表密度失败:', e)
   }
 
-  // 行高变了，表头需要重新对齐宽度
-  syncTableHeadScroll()
+  // 行高变了，让 el-table 重新计算列宽与表头对齐
+  nextTick(() => orderTableRef.value?.doLayout?.())
 }
-/* ==================================================
-   下拉刷新
-   ================================================== */
-const pullDistance = ref(0)
-const pullThreshold = 70
-const isTouching = ref(false)
-const touchStartY = ref(0)
-const touchStartScrollTop = ref(0)
-
-/* ==================================================
-   PC 鼠标下拉
-   ================================================== */
-const isMouseDown = ref(false)
-const mouseStartY = ref(0)
-const mouseStartScrollTop = ref(0)
 /* ==================================================
    进度弹窗
    ================================================== */
@@ -2054,6 +1979,15 @@ const statusCorrectForm = ref({
   password: ''
 })
 
+/**
+ * 登录密码只对「本次确认修改」有效。
+ * 提交成功、切换订单 / 重新打开详情、关闭抽屉后都要立即清空，
+ * 避免密码以掩码圆点残留在输入框里，或被带进下一单误用。
+ */
+function clearStatusCorrectPassword() {
+  statusCorrectForm.value.password = ''
+}
+
 const statusOptions = [
   { label: '处理中', value: 1 },
   { label: '成功', value: 2 },
@@ -2122,6 +2056,9 @@ let detailRequestSeq = 0
 
 async function openDetailDialog(item, tab = 'detail') {
   if (!item) return
+
+  // 换单 / 重新拉取详情时，先清掉上一单输入的登录密码，避免串单残留
+  clearStatusCorrectPassword()
 
   const requestSeq = ++detailRequestSeq
 
@@ -2245,16 +2182,26 @@ async function refreshDetailAfterAction() {
   }
 }
 
-function openStatusCorrectDialog() {
+/**
+ * 进入「修改状态」Tab 时按当前订单初始化表单：
+ * - 目标状态默认跟随当前状态，避免固定为「成功」造成误改；
+ * - 自动推送跟随详情页当前值；
+ * - 备注与登录密码每次进入都清空，密码只对本次确认有效。
+ */
+function resetStatusCorrectForm() {
   if (!detailOrder.value?.orderNo) return
 
+  const current = Number(detailOrder.value.merchantStatus ?? 0)
   statusCorrectForm.value = {
-    status: detailOrder.value.merchantStatus || 1,
+    status: [1, 2, 3].includes(current) ? current : 1,
     pushUpstream: detailAutoPush.value,
     note: '',
     password: ''
   }
-  detailActiveTab.value = 'correct'
+}
+
+function handleDetailTabChange(name) {
+  if (name === 'correct') resetStatusCorrectForm()
 }
 
 async function submitStatusCorrect() {
@@ -2280,6 +2227,10 @@ async function submitStatusCorrect() {
     })
 
     ElMessage.success('订单状态已更新')
+
+    // 成功后立刻清空登录密码：不能让掩码圆点继续留在表单里
+    clearStatusCorrectPassword()
+
     await refreshDetailAfterAction()
   } catch (error) {
     console.error('修改订单状态失败:', error)
@@ -3131,18 +3082,31 @@ function getExternalStatusInfo(status) {
   return map[Number(status)] || map[0]
 }
 
-// MEO / 后台状态码值兜底映射：后端未返回文案时使用；
-// 码位含义待与后端确认后在此补充，未知码位仍回退显示原始数字。
-const MEO_STATUS_TEXT_MAP = {}
-const ADMIN_STATUS_TEXT_MAP = {}
+// MEO / 后台状态码位（后端已确认，接口仍返回数字，前端做枚举映射）：
+// MEO   0 待处理 / 1 处理中 / 2 已处理
+// 后台  0 未处理 / 1 处理中（兼容） / 2 成功 / 3 失败，与「修改状态」接口一致
+const MEO_STATUS_MAP = {
+  0: { text: '待处理', type: 'pending' },
+  1: { text: '处理中', type: 'processing' },
+  2: { text: '已处理', type: 'success' },
+}
+const ADMIN_STATUS_MAP = {
+  0: { text: '未处理', type: 'pending' },
+  1: { text: '处理中', type: 'processing' },
+  2: { text: '成功', type: 'success' },
+  3: { text: '失败', type: 'failed' },
+}
 
-// 状态文案解析：后端返回的非空文案优先 → 前端码值映射兜底 → 原始码值
-function resolveStatusLabel(backendText, code, map) {
+// 后端返回的非空文案优先；文案缺失时按码位取文案 + type；未知码位回退原始码值
+function resolveStatusInfo(backendText, code, map) {
   const text = String(backendText ?? '').trim()
-  if (text) return text
-  const mapped = map?.[Number(code)]
-  if (mapped) return mapped
-  return code ?? ''
+  const hit = map?.[Number(code)]
+  if (text) return { text, type: hit?.type || 'pending' }
+  if (hit) return hit
+  return {
+    text: code === null || code === undefined || code === '' ? '-' : String(code),
+    type: 'pending',
+  }
 }
 
 // 系统订单状态（辅助状态）
@@ -3405,133 +3369,6 @@ async function handlePageSizeChange(newSize) {
   page.value = 1
   await fetchOrders(false)
 }
-
-/* ==================================================
-   滚动加载
-   ================================================== */
-
-function handleScroll(event) {
-  const el = event.target
-  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
-  // 首页使用分页，不再滚动加载
-}
-
-
-/* ==================================================
-   Touch Start
-   ================================================== */
-function handleTouchStart(event) {
-  if (!event.touches.length) {
-    return
-  }
-
-  isTouching.value = true
-  touchStartY.value = event.touches[0].clientY
-  touchStartScrollTop.value = orderScrollRef.value?.scrollTop || 0
-}
-
-
-/* ==================================================
-   Touch Move
-   ================================================== */
-function handleTouchMove(event) {
-  if (!isTouching.value) {
-    return
-  }
-
-  if (!orderScrollRef.value) {
-    return
-  }
-
-  const currentY = event.touches[0].clientY
-  const diff = currentY - touchStartY.value
-  if (touchStartScrollTop.value <= 0 && diff > 0) {
-    pullDistance.value = Math.min(diff * 0.55, 100)
-  }
-}
-
-
-/* ==================================================
-   Touch End
-   ================================================== */
-async function handleTouchEnd() {
-
-  if (!isTouching.value) {
-    return
-  }
-
-  isTouching.value = false
-
-  if (pullDistance.value >= pullThreshold) {
-    pullDistance.value = pullThreshold
-    await refreshOrders()
-
-  }
-
-  pullDistance.value = 0
-
-}
-
-
-/* ==================================================
-   Mouse Down
-   ================================================== */
-function handleMouseDown(event) {
-
-  if (
-      orderScrollRef.value
-      &&
-      orderScrollRef.value.scrollTop > 0
-  ) {
-    return
-  }
-
-  isMouseDown.value = true
-  mouseStartY.value = event.clientY
-  mouseStartScrollTop.value = orderScrollRef.value?.scrollTop || 0
-
-}
-
-
-/* ==================================================
-   Mouse Move
-   ================================================== */
-function handleMouseMove(event) {
-  if (!isMouseDown.value) {
-    return
-  }
-
-  if (!orderScrollRef.value) {
-    return
-  }
-
-  const diff = event.clientY - mouseStartY.value
-  if (mouseStartScrollTop.value <= 0 && diff > 0) {
-    pullDistance.value = Math.min(diff * 0.45, 100)
-  }
-
-}
-
-
-/* ==================================================
-   Mouse Up
-   ================================================== */
-async function handleMouseUp() {
-  if (!isMouseDown.value) {
-    return
-  }
-
-  isMouseDown.value = false
-
-  if (pullDistance.value >= pullThreshold) {
-    pullDistance.value = pullThreshold
-    await refreshOrders()
-  }
-
-  pullDistance.value = 0
-
-}
-
 
 /* ==================================================
    打开充值进度
@@ -4294,9 +4131,8 @@ function handleResize() {
   // 抽屉宽度按窗口宽度计算
   viewportWidth.value = window.innerWidth
 
-  // 窗口宽度变化会改变横向滚动量，重新对齐吸顶表头
+  // 筛选栏换行会改变吸顶偏移，重新量一次
   updateStickyFilterHeight()
-  syncTableHeadScroll()
 }
 
 
@@ -4355,9 +4191,6 @@ onMounted(async () => {
   }
 
   window.addEventListener('resize', handleResize)
-
-  // 首屏渲染后对齐一次吸顶表头
-  syncTableHeadScroll()
 })
 
 
@@ -4684,166 +4517,65 @@ onBeforeUnmount(
 
 
 /* ==================================================
-   Scroll
-   ================================================== */
-
-.order-scroll {
-  position: relative;
-  max-height: 620px;
-  overflow-x: auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-scrollbar) transparent;
-}
-
-.order-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 8px;
-}
-
-.order-scroll::-webkit-scrollbar-thumb {
-  border-radius: 10px;
-  background: var(--app-scrollbar);
-}
-
-
-/* ==================================================
-   Pull Refresh
-   ================================================== */
-
-.pull-refresh {
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  font-size: 11px;
-  color: var(--app-text-muted);
-  transition: height 0.2s ease;
-}
-
-.pull-refresh .el-icon {
-  transition: transform 0.2s ease;
-}
-
-.rotate-arrow {
-  transform: rotate(180deg);
-}
-
-
-/* ==================================================
-   Desktop
+   Desktop / el-table
    ================================================== */
 
 .desktop-table {
   width: 100%;
-  /* 列宽总和 1336 + 左右 padding 44 = 1380，与表头保持一致 */
-  min-width: 1380px;
+}
+
+/* el-table 接管原来的手写 grid 表：
+   - 去掉组件自带外框 / 圆角，保持与卡片一体；
+   - overflow 必须放开，否则表头无法 sticky 到页面。 */
+.order-el-table {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* 页面级吸顶：表头贴在「导航 + 筛选栏」下方。
+   横向滚动时表头与表体对齐由 el-table 内部 scrollLeft 同步处理。 */
+.order-el-table :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: calc(var(--home-sticky-nav-offset, 68px) + var(--home-filter-height, 0px));
+  z-index: 6;
+  background: var(--app-table-header-bg);
+}
+
+/* 当前查看的订单行高亮。不用 color-mix：Electron 23 是 Chromium 110，不支持 */
+.order-el-table :deep(.el-table__body tr.is-active > td.el-table__cell),
+.order-el-table :deep(.el-table__body tr.is-active:hover > td.el-table__cell) {
+  background-color: var(--app-accent-subtle);
+}
+
+.order-el-table :deep(.el-table__body tr.is-active > td.el-table__cell:first-child) {
+  box-shadow: inset 4px 0 0 var(--app-accent);
+}
+
+/* 复制图标：悬停整行才出现 */
+.order-el-table :deep(.el-table__row:hover .copy-icon) {
+  opacity: 1;
+}
+
+/* 紧凑密度：压缩单元格与表头高度 */
+.table-shell.is-compact .order-el-table :deep(td.el-table__cell) {
+  padding: 4px 0;
+}
+
+.table-shell.is-compact .order-el-table :deep(th.el-table__cell) {
+  height: 38px;
 }
 
 /* ==================================================
-   吸顶表头 / 列表密度
+   列表密度（表格基础样式由全局 .el-table 统一提供）
    ================================================== */
 .table-shell {
   position: relative;
 }
 
-/* 表头位于横向滚动容器之外，粘贴在页面滚动容器顶部 */
-.table-sticky-head {
-  position: sticky;
-  top: calc(var(--home-sticky-nav-offset, 68px) + var(--home-filter-height, 0px));
-  z-index: 6;
-  overflow: hidden;
-  border-bottom: 1px solid var(--app-border);
-  background: var(--app-table-header-bg);
-}
-
-.table-head-inner {
-  min-width: 1380px;
-  will-change: transform;
-}
-
-/* 吸顶后表头自身不再重复画底边 */
-.table-shell .table-header {
-  height: 46px;
-  background: transparent;
-  border-bottom: 0;
-}
-
-/* 紧凑模式：单行压缩 */
-.table-shell.is-compact .table-row {
-  min-height: 56px;
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-
-.table-shell.is-compact .table-header {
-  height: 38px;
-}
-
 .table-shell.is-compact .order-sub-info {
   font-size: 9px;
-}
-
-.table-header,
-.table-row {
-  display: grid;
-  grid-template-columns:
-    240px
-    84px
-    72px
-    168px
-    112px
-    132px
-    152px
-    168px
-    208px;
-  align-items: center;
-  column-gap: 0;
-  padding: 0 22px;
-}
-
-.table-header {
-  height: 48px;
-  background: var(--app-table-header-bg);
-  border-bottom: 1px solid var(--app-border);
-}
-
-.table-header .col {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  color: var(--app-text-secondary);
-}
-
-.table-row {
-  min-height: 78px;
-  border-bottom: 1px solid var(--app-border-light);
-  background: var(--app-bg-elevated);
-  transition: background 0.18s ease;
-}
-
-.table-row:nth-child(odd) {
-  background: var(--app-bg-subtle);
-}
-
-.table-row:hover {
-  background: var(--app-accent-soft);
-}
-
-.table-row.is-active,
-.table-row.is-active:hover {
-  background: color-mix(in srgb, var(--app-accent) 18%, var(--app-bg-elevated));
-  box-shadow:
-      inset 4px 0 0 var(--app-accent),
-      inset 0 1px 0 var(--app-accent-border),
-      inset 0 -1px 0 var(--app-accent-border);
-}
-
-.table-row:last-child {
-  border-bottom: 0;
 }
 
 .cost {
@@ -4938,9 +4670,6 @@ onBeforeUnmount(
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 
-.table-row:hover .copy-icon {
-  opacity: 1;
-}
 
 .copy-icon:hover {
   color: var(--app-accent-strong);
@@ -5023,38 +4752,6 @@ onBeforeUnmount(
   white-space: nowrap;
 }
 
-.table-header .col,
-.table-row .col {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  min-width: 0;
-  padding: 0 12px;
-  text-align: left;
-}
-
-.table-header {
-  align-items: center;
-}
-
-.order-col {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-}
-
-/* 金额右对齐，便于竖排比对 */
-.table-row .amount-col,
-.table-header .amount-col {
-  justify-content: flex-end;
-}
-
-/* 操作列靠右收口 */
-.table-row .action-col,
-.table-header .action-col {
-  justify-content: flex-end;
-}
-
 /* 详情按钮：主色幽灵按钮，深色底上不再有"禁用感" */
 .row-action--detail {
   padding: 3px 10px;
@@ -5065,24 +4762,12 @@ onBeforeUnmount(
   font-weight: 600;
 }
 
-/* 详情按钮悬浮：必须带三层选择器，
-   否则会被 Element Plus 的 .el-button.is-link:not(.is-disabled):hover 抢走背景与边框，
-   变成透明底 + 白字（浅色模式下等于看不见） */
-.table-shell .table-row .row-action--detail:hover,
-.table-shell .table-row .row-action--detail:active {
+/* 悬浮态必须带足特异性，否则会被 Element Plus 的 is-link:hover 抢走样式 */
+.table-shell .order-el-table :deep(.row-action--detail:hover),
+.table-shell .order-el-table :deep(.row-action--detail:active) {
   background-color: var(--app-accent);
   border-color: var(--app-accent);
   color: var(--app-accent-contrast);
-}
-
-.order-status-group {
-  justify-content: center;
-}
-
-.time-col,
-.time-col .create-time {
-  text-align: left;
-  justify-content: flex-start;
 }
 
 
@@ -5840,7 +5525,7 @@ onBeforeUnmount(
 .action-col {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: nowrap;
   white-space: nowrap;
@@ -6161,13 +5846,6 @@ onBeforeUnmount(
   transition: width 0.3s ease;
 }
 
-.detail-code-value {
-  width: fit-content;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--app-bg-subtle);
-}
-
 .detail-status-value {
   display: inline-flex;
   align-items: center;
@@ -6182,7 +5860,8 @@ onBeforeUnmount(
   flex-shrink: 0;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent);
+  /* 不用 color-mix：Electron 23 / Chromium 110 不支持，会整条声明失效 */
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.16);
 }
 
 .detail-status-value.is-success {
@@ -6714,21 +6393,8 @@ onBeforeUnmount(
   }
 
 
-  /* Scroll */
-
-  .order-scroll {
-    max-height: 650px;
-  }
-
-
-  /* Desktop hidden */
-
+  /* Desktop hidden：移动端改用卡片列表 */
   .desktop-table {
-    display: none;
-  }
-
-  /* 移动端用卡片列表，桌面表头一并隐藏 */
-  .table-sticky-head {
     display: none;
   }
 
@@ -7367,7 +7033,6 @@ onBeforeUnmount(
 .home-page .stat-card:nth-child(4) { background: linear-gradient(135deg,var(--app-bg-elevated),#fffaf1); }
 .home-page .stat-card:nth-child(5) { background: linear-gradient(135deg,var(--app-bg-elevated),#fff4f5); }
 .home-page .orders-card { border: 1px solid #e7ecf3; border-radius: 20px; box-shadow: 0 10px 30px rgba(36,66,115,.07); background: var(--app-bg-elevated); }
-.home-page .order-scroll { overflow-x: auto !important; max-height: none !important; height: auto !important; overscroll-behavior: auto; }
 .home-page .home-pagination { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 18px 20px; border-top: 1px solid var(--app-border); }
 .home-page .pagination-total { font-size: 13px; color: var(--app-text-muted); }
 .home-page .home-pagination :deep(.el-pagination.is-background .el-pager li.is-active) { background: var(--app-accent); }
