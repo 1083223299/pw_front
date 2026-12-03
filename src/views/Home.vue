@@ -8,7 +8,7 @@
       direction="rtl"
       destroy-on-close
       class="detail-drawer"
-      @closed="clearStatusCorrectPassword"
+      @closed="handleDetailDrawerClosed"
   >
     <!-- 抽屉头部：标题 + 当前页内上一单/下一单切换 -->
     <template #header>
@@ -527,6 +527,96 @@
                 @click="submitStatusCorrect"
               >
                 确认修改
+              </el-button>
+            </div>
+          </div>
+        </el-tab-pane>
+
+        <!-- 人工充值商品补录：仅人工履约单（处理中）可见 -->
+        <el-tab-pane
+            v-if="isManualFulfillOrder(detailOrder) && !isTerminalOrder(detailOrder)"
+            label="人工补录"
+            name="manual"
+            class="detail-tab-pane"
+        >
+          <div class="status-correct-form">
+            <div class="status-correct-current">
+              人工充值订单 · 当前状态：{{ getOrderStatusInfo(detailOrder.merchantStatus).text }}
+            </div>
+
+            <div class="form-row">
+              <span class="form-label">补录结果</span>
+              <el-radio-group v-model="manualRechargeForm.status">
+                <el-radio :value="2">成功</el-radio>
+                <el-radio :value="3">失败</el-radio>
+              </el-radio-group>
+            </div>
+
+            <template v-if="Number(manualRechargeForm.status) === 2">
+              <div class="form-row">
+                <span class="form-label">支付宝账号</span>
+                <el-input
+                    v-model="manualRechargeForm.alipayAccount"
+                    placeholder="与设备号二选一"
+                    clearable
+                />
+              </div>
+
+              <div class="form-row">
+                <span class="form-label">设备号</span>
+                <el-input
+                    v-model="manualRechargeForm.deviceId"
+                    placeholder="可反查绑定支付宝"
+                    clearable
+                />
+              </div>
+
+              <div class="form-row">
+                <span class="form-label">扣款金额</span>
+                <el-input-number
+                    v-model="manualRechargeForm.amount"
+                    :min="0"
+                    :precision="2"
+                    :step="0.01"
+                    controls-position="right"
+                />
+                <span class="form-tip">0 表示交给后端按默认金额扣款</span>
+              </div>
+            </template>
+
+            <div class="form-row">
+              <span class="form-label">自动推送</span>
+              <el-switch v-model="manualRechargeForm.pushUpstream" />
+              <span class="form-tip">关闭后只修改本地订单状态</span>
+            </div>
+
+            <div class="form-row">
+              <span class="form-label">备注</span>
+              <el-input
+                  v-model="manualRechargeForm.note"
+                  type="textarea"
+                  :rows="2"
+                  placeholder="可选备注"
+              />
+            </div>
+
+            <div class="form-row">
+              <span class="form-label">登录密码</span>
+              <el-input
+                  v-model="manualRechargeForm.password"
+                  type="password"
+                  show-password
+                  placeholder="请输入登录密码"
+              />
+            </div>
+
+            <div class="correct-form-actions">
+              <el-button
+                  type="primary"
+                  :loading="manualRechargeLoading"
+                  @click="submitManualRecharge"
+              >
+                确认补录
               </el-button>
             </div>
           </div>
@@ -1630,6 +1720,7 @@ import {
   pushExecuteOrder,
   adminStatusCorrect,
   adminNotifyRepush,
+  manualOrderComplete,
 } from '@/api/api.js'
 
 import { encryptPassword } from '@/api/utils.js'
@@ -1979,6 +2070,17 @@ const statusCorrectForm = ref({
   password: ''
 })
 
+const manualRechargeLoading = ref(false)
+const manualRechargeForm = ref({
+  status: 2,
+  alipayAccount: '',
+  deviceId: '',
+  amount: 0,
+  pushUpstream: true,
+  note: '',
+  password: ''
+})
+
 /**
  * 登录密码只对「本次确认修改」有效。
  * 提交成功、切换订单 / 重新打开详情、关闭抽屉后都要立即清空，
@@ -1986,6 +2088,27 @@ const statusCorrectForm = ref({
  */
 function clearStatusCorrectPassword() {
   statusCorrectForm.value.password = ''
+}
+
+function clearManualRechargePassword() {
+  manualRechargeForm.value.password = ''
+}
+
+function handleDetailDrawerClosed() {
+  clearStatusCorrectPassword()
+  clearManualRechargePassword()
+}
+
+/** 人工充值商品补录：仅人工履约单（platform=manual / manual_*）可见 */
+function isManualFulfillOrder(order) {
+  const platform = String(order?.platform || '').trim().toLowerCase()
+  return platform === 'manual' || platform.startsWith('manual_')
+}
+
+/** 订单是否已终态（成功 / 失败），终态后不再允许补录 */
+function isTerminalOrder(order) {
+  const status = Number(order?.merchantStatus ?? 0)
+  return status === 2 || status === 3
 }
 
 const statusOptions = [
@@ -2059,6 +2182,7 @@ async function openDetailDialog(item, tab = 'detail') {
 
   // 换单 / 重新拉取详情时，先清掉上一单输入的登录密码，避免串单残留
   clearStatusCorrectPassword()
+  clearManualRechargePassword()
 
   const requestSeq = ++detailRequestSeq
 
@@ -2200,8 +2324,30 @@ function resetStatusCorrectForm() {
   }
 }
 
+/**
+ * 进入「人工补录」Tab 时重置表单：
+ * - 默认成功补录；
+ * - 支付宝 / 设备 / 金额清空，金额 0 表示交给后端默认；
+ * - 自动推送跟随详情页当前值；
+ * - 备注与登录密码每次进入都清空。
+ */
+function resetManualRechargeForm() {
+  if (!detailOrder.value?.orderNo) return
+
+  manualRechargeForm.value = {
+    status: 2,
+    alipayAccount: '',
+    deviceId: '',
+    amount: 0,
+    pushUpstream: detailAutoPush.value,
+    note: '',
+    password: ''
+  }
+}
+
 function handleDetailTabChange(name) {
   if (name === 'correct') resetStatusCorrectForm()
+  if (name === 'manual') resetManualRechargeForm()
 }
 
 async function submitStatusCorrect() {
@@ -2237,6 +2383,81 @@ async function submitStatusCorrect() {
     ElMessage.error(error?.message || '修改订单状态失败')
   } finally {
     statusCorrectLoading.value = false
+  }
+}
+
+/**
+ * 人工充值商品补录
+ * - 成功(2)时额外扣支付宝余额并记账，专供人工履约商品；
+ * - 失败(3)不扣支付宝，商户余额退回 + 上游失败回调；
+ * - 仅人工履约订单可见，普通订单走「修改状态」。
+ */
+async function submitManualRecharge() {
+  if (!detailOrder.value?.orderNo) return
+  if (!isManualFulfillOrder(detailOrder.value)) return
+
+  const form = manualRechargeForm.value
+
+  if (!form.password) {
+    ElMessage.warning('请输入登录密码')
+    return
+  }
+
+  const status = Number(form.status)
+  if (![2, 3].includes(status)) {
+    ElMessage.warning('补录结果只能是成功或失败')
+    return
+  }
+
+  const alipayAccount = String(form.alipayAccount || '').trim()
+  const deviceId = String(form.deviceId || '').trim()
+  const amount = Number(form.amount ?? 0)
+
+  if (status === 2 && !alipayAccount && !deviceId) {
+    ElMessage.warning('成功补录需要填写支付宝账号或设备号')
+    return
+  }
+
+  if (!Number.isFinite(amount) || amount < 0) {
+    ElMessage.warning('扣款金额必须是大于等于 0 的数字')
+    return
+  }
+
+  const payload = {
+    order_id: detailOrder.value.orderNo,
+    status,
+    password: await encryptPassword(form.password),
+    username: getCurrentUsername(),
+    push_upstream: !!form.pushUpstream,
+    note: form.note || ''
+  }
+
+  if (status === 2) {
+    payload.alipayAccount = alipayAccount
+    payload.deviceId = deviceId
+    if (amount > 0) payload.amount = amount
+  }
+
+  manualRechargeLoading.value = true
+
+  try {
+    const result = await manualOrderComplete(payload)
+
+    // 补录成功后立刻清空登录密码，避免掩码圆点残留
+    clearManualRechargePassword()
+
+    if (result?.push_error) {
+      ElMessage.warning(`人工补录成功，但推上游失败：${result.push_error}`)
+    } else {
+      ElMessage.success('人工补录成功')
+    }
+
+    await refreshDetailAfterAction()
+  } catch (error) {
+    console.error('人工补录失败:', error)
+    ElMessage.error(error?.message || '人工补录失败')
+  } finally {
+    manualRechargeLoading.value = false
   }
 }
 
@@ -2609,6 +2830,8 @@ function getPlatformText(platform) {
     return  '快手'
   }else if (platform === "douyin" ) {
     return  '抖音钻石'
+  }else if (platform === "manual" || String(platform).startsWith("manual_") ) {
+    return  '人工充值'
   }else {
     return  '-'
   }

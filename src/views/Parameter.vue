@@ -262,7 +262,7 @@
 
             <div class="platform-basic">
               <div class="platform-name-row">
-                <h2>
+                <h2 :title="platform.name">
                   {{ platform.name }}
                 </h2>
                 <span
@@ -1780,11 +1780,14 @@ export default {
   gap: 9px;
 }
 
-.platform-name-row h3 {
+.platform-name-row h2 {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 650;
+  line-height: 1.4;
   color: var(--app-text-primary);
   text-overflow: ellipsis;
   white-space: nowrap;

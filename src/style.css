@@ -157,9 +157,15 @@ select {
 
 /* 弹窗按 Esc 关闭后，Element Plus 焦点陷阱会把焦点还给触发按钮；
    桌面端以鼠标操作为主，隐藏按钮残留的 focus-visible 轮廓，避免出现大框。 */
-:focus-visible:not(button):not(.el-button) {
+:focus-visible:not(button):not(.el-button):not(.el-input__inner):not(.el-textarea__inner):not(.el-select__wrapper) {
     outline: 2px solid var(--app-accent-border);
     outline-offset: 2px;
+}
+
+.el-input__inner:focus-visible,
+.el-textarea__inner:focus-visible,
+.el-select__wrapper:focus-visible {
+    outline: none;
 }
 
 .el-button:focus-visible {

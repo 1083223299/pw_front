@@ -458,6 +458,16 @@ export async function getAlipayBalanceLedger(payload) {
     return requestData('post', '/v1/alipay_balance_ledger/list', payload, '读取支付宝余额流水报错')
 }
 
+/** 人工充值商品补录（成功扣支付宝 + 终态 + 上游回调） */
+export async function manualOrderComplete(payload) {
+    return requestData(
+        'post',
+        '/v1/manual_order/complete',
+        payload,
+        '人工补录失败'
+    )
+}
+
 export async function exportFinance(obj) {
     // 导出接口返回 Excel 文件流，必须按 Blob 接收；失败 JSON 仍由页面读取 Blob 内容解析提示
     return request.post('/v1/finance_export', obj, {
