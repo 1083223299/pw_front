@@ -310,7 +310,7 @@
           clearable
           @keyup.enter="saveLoginUrl"
         />
-        <span class="field-help">仅接受 HTTPS 的 taobao.com 官方域名；链接保存在当前电脑。</span>
+        <span class="field-help">支持任意 HTTPS 登录地址（淘宝、天猫、支付宝等均可）；链接保存在当前电脑。</span>
       </div>
       <div class="login-safety">
         <el-icon><Lock /></el-icon>
@@ -411,11 +411,12 @@ const boundDeviceCount = computed(() =>
 )
 const isValidTaobaoUrl = computed(() => isTaobaoUrl(urlDraft.value))
 
+// 只校验是否为合法的 HTTPS 地址，不再限定具体域名，
+// 便于后续接入淘宝/天猫/支付宝以外的登录页，避免把可用链接拦截在前端。
 function isTaobaoUrl(value) {
   try {
     const url = new URL(String(value || '').trim())
-    return url.protocol === 'https:' &&
-      (url.hostname === 'taobao.com' || url.hostname.endsWith('.taobao.com'))
+    return url.protocol === 'https:' && Boolean(url.hostname)
   } catch {
     return false
   }
@@ -734,7 +735,7 @@ function openLoginDialog(company) {
 function saveLoginUrl() {
   const value = urlDraft.value.trim()
   if (!isTaobaoUrl(value)) {
-    ElMessage.warning('请输入 HTTPS 的 taobao.com 官方链接')
+    ElMessage.warning('请输入合法的 HTTPS 登录链接')
     return false
   }
   try {
@@ -752,7 +753,7 @@ function saveLoginUrl() {
 
 async function openTaobaoLoginWindow(options = null) {
   if (!isTaobaoUrl(urlDraft.value)) {
-    ElMessage.warning('请输入 HTTPS 的 taobao.com 官方链接')
+    ElMessage.warning('请输入合法的 HTTPS 登录链接')
     return
   }
   if (!window.authorizationBrowser?.openTaobaoWindow) {

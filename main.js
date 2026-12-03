@@ -567,19 +567,27 @@ function isMainWindowSender(event) {
   return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
 }
 
+// 判断地址是否属于淘宝官方域名，仅用于决定「已登录直达首页」这一处行为。
+function isTaobaoDomain(value) {
+  try {
+    const host = new URL(String(value || '')).hostname.toLowerCase();
+    return host === 'taobao.com' || host.endsWith('.taobao.com');
+  } catch {
+    return false;
+  }
+}
+
+// 只校验是否为合法 HTTPS 地址，不再限定域名，与前端保持一致；
+// 需要收紧时可在此处按域名再做判断。
 function getAllowedTaobaoUrl(value) {
   let url;
   try {
     url = new URL(String(value || ''));
   } catch {
-    throw new Error('淘宝链接格式无效');
+    throw new Error('登录链接格式无效');
   }
-  const host = url.hostname.toLowerCase();
-  const allowed = ['taobao.com', 'tmall.com', 'alipay.com'].some(
-    (domain) => host === domain || host.endsWith(`.${domain}`),
-  );
-  if (url.protocol !== 'https:' || !allowed) {
-    throw new Error('仅允许打开 HTTPS 淘宝、天猫或支付宝官方页面');
+  if (url.protocol !== 'https:' || !url.hostname) {
+    throw new Error('仅允许打开 HTTPS 登录页面');
   }
   return url.href;
 }
@@ -726,7 +734,9 @@ function setupAuthorizationBrowserIpc() {
         loginCookieNames.has(String(cookie.name || '').toLowerCase()) &&
         String(cookie.value || '').trim()
       );
-      if (hasSavedTaobaoLogin) initialUrl = 'https://www.taobao.com/';
+      // 已登录时不再强制跳回淘宝首页：仅当配置的地址本身属于淘宝域名时才直达首页，
+      // 配置成天猫、支付宝等其它地址时保持用户填写的地址，避免被跳去无关页面。
+      if (hasSavedTaobaoLogin && isTaobaoDomain(url)) initialUrl = 'https://www.taobao.com/';
     }
 
     const existing = authorizationWindows.get(windowKey);
@@ -740,6 +750,7 @@ function setupAuthorizationBrowserIpc() {
       return { opened: true, reused: true };
     }
 
+    const isMacHost = process.platform === 'darwin';
     const browserWindow = new BrowserWindow({
       width: 1120,
       height: 820,
@@ -747,7 +758,10 @@ function setupAuthorizationBrowserIpc() {
       minHeight: 560,
       title: `${provider === 'product' ? '商品' : '淘宝'}人工登录 · ${targetName}`,
       icon: path.join(__dirname, 'src', 'assets', 'images', 'logo32.png'),
-      parent: mainWindow,
+      // macOS 不挂父子窗口：NSWindow 的 child window 会与主窗口同步最小化状态，
+      // 导致最小化登录窗口时主窗口一起最小化、打开时又一起被带出来。
+      // Windows 保留父子关系，便于归属主应用且不会产生该联动。
+      parent: isMacHost ? undefined : mainWindow,
       show: false,
       autoHideMenuBar: true,
       webPreferences: {
