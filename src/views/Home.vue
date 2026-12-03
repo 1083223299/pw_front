@@ -2102,7 +2102,28 @@ function handleDetailDrawerClosed() {
 /** 人工充值商品补录：仅人工履约单（platform=manual / manual_*）可见 */
 function isManualFulfillOrder(order) {
   const platform = String(order?.platform || '').trim().toLowerCase()
-  return platform === 'manual' || platform.startsWith('manual_')
+  if (platform === 'manual' || platform.startsWith('manual_')) return true
+  // 平台字段缺失时，用履约 soc_code 兜底判断
+  return extractFulfillSocCode(order?.meoExtra).startsWith('manual_')
+}
+
+/** meo_extra 可能是纯 soc_code、JSON 字符串或对象，统一取出 soc_code 小写值 */
+function extractFulfillSocCode(extra) {
+  if (!extra) return ''
+  if (typeof extra === 'object') {
+    return String(extra.soc_code || extra.socCode || '').trim().toLowerCase()
+  }
+  const raw = String(extra).trim()
+  if (!raw) return ''
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw)
+      return String(parsed?.soc_code || parsed?.socCode || '').trim().toLowerCase()
+    } catch {
+      return ''
+    }
+  }
+  return raw.toLowerCase()
 }
 
 /** 订单是否已终态（成功 / 失败），终态后不再允许补录 */
@@ -2228,6 +2249,23 @@ async function openDetailDialog(item, tab = 'detail') {
             ? 'failed'
             : 'processing'
 
+    const meoExtra = data.meo_extra || data.meoExtra || item.meoExtra || ''
+
+    // 平台以订单自身字段为准，财务流水只做兜底：
+    // 人工履约单在补录前不会产生扣款流水，仅取 sofPlatform 会把平台判成空，导致漏判人工单
+    const orderPlatform = String(
+        data.platform ||
+        data.socPlatform ||
+        data.merchantOrder?.platform ||
+        item.platform ||
+        firstFinance?.sofPlatform ||
+        ''
+    ).trim()
+
+    // 平台确实为空但履约 soc_code 是 manual_* 时回填 manual，保证展示与判定口径一致
+    const resolvedPlatform = orderPlatform ||
+        (extractFulfillSocCode(meoExtra).startsWith('manual_') ? 'manual' : '')
+
     detailOrder.value = {
       ...data,
 
@@ -2238,8 +2276,10 @@ async function openDetailDialog(item, tab = 'detail') {
       orderNo: data.orderId || '',
       tenantId: item.tenantId ?? firstFinance?.tenantId ?? '-',
 
-      // 平台从财务流水获取
-      platform: firstFinance?.sofPlatform || '',
+      platform: resolvedPlatform,
+
+      // 履约扩展信息，人工单的 soc_code 为 manual_*，作为平台字段缺失时的判定兜底
+      meoExtra,
 
       // 充值账号：接口没有返回则显示 -
       account: data.merchantOrder?.account || '',

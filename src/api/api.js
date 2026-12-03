@@ -289,6 +289,16 @@ export async function upstreamCompanySync() {
     return requestData('post', '/v1/upstream_company/sync', {}, '同步上游公司报错')
 }
 
+/** 上传淘宝人工登录凭证；后端按公司绑定组同步到所有组内设备。 */
+export async function taobaoAuthorizationUpload(payload) {
+    return requestData('post', '/v1/taobao_authorization/upload', payload, '上传淘宝登录凭证报错')
+}
+
+/** 按公司已绑定设备组同步凭证并返回设备同步结果。 */
+export async function taobaoAuthorizationSync(payload) {
+    return requestData('post', '/v1/taobao_authorization/sync', payload, '同步淘宝登录凭证报错')
+}
+
 /** 充值平台已绑定设备，入参 { platformId } */
 export async function platformDeviceList(payload) {
     return requestData('post', '/v1/platform_device/list', payload, '获取平台绑定设备报错')

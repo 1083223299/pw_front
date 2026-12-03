@@ -1,5 +1,5 @@
 <template>
-  <DesktopTitlebar v-if="isDesktop" />
+  <DesktopTitlebar v-if="isDesktop && !isAuthorizationBrowser" />
   <div :class="{ 'desktop-content': isDesktop }">
     <router-view />
   </div>
@@ -10,8 +10,8 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import DesktopTitlebar from '@/components/DesktopTitlebar.vue';
 import NotifyBubbleHost from '@/components/NotifyBubbleHost.vue';
 import BackToTop from '@/components/BackToTop.vue';
@@ -24,7 +24,9 @@ import { applyTheme, watchSystemTheme } from '@/utils/theme';
 
 // 仅 Electron 环境显示桌面窗口控制栏，Web 端结构保持不变。
 const isDesktop = Boolean(window.windowControls);
+const route = useRoute();
 const router = useRouter();
+const isAuthorizationBrowser = computed(() => route.name === 'AuthorizationBrowser');
 const notify = useNotifyStore();
 const prefs = usePreferencesStore();
 const authStore = useAuthStore();

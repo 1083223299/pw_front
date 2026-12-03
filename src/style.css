@@ -287,7 +287,8 @@ body.desktop-app {
     background: transparent;
 }
 
-#app:has(> .desktop-titlebar) {
+#app:has(> .desktop-titlebar),
+#app:has(> .desktop-content) {
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -309,7 +310,8 @@ body.desktop-app {
 }
 
 /* macOS：窗口已由系统裁出圆角并投射阴影，自绘圆角/描边会造成双层边框，这里全部抹平 */
-body.platform-mac #app:has(> .desktop-titlebar) {
+body.platform-mac #app:has(> .desktop-titlebar),
+body.platform-mac #app:has(> .desktop-content) {
     border-radius: 0;
     border: 0;
 }

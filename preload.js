@@ -42,6 +42,47 @@ contextBridge.exposeInMainWorld('secureStore', {
   decrypt: (cipher) => ipcRenderer.invoke('secure:decrypt', cipher),
 });
 
+// 淘宝登录窗口只允许打开受限域名，并提供关闭窗口能力；不暴露 Cookie 或 session API。
+async function openAuthorizationWindow(payload) {
+  let capabilities;
+  try {
+    capabilities = await ipcRenderer.invoke('authorization:capabilities');
+  } catch {
+    throw new Error('桌面主进程版本过旧，请彻底退出充值中心（包括托盘进程）后重新启动');
+  }
+  if (!capabilities?.extractCredentials || !capabilities?.productAuthorization) {
+    throw new Error('当前桌面端不支持完整授权功能，请彻底退出充值中心后重新启动');
+  }
+  return ipcRenderer.invoke('authorization:open-taobao-window', payload);
+}
+
+contextBridge.exposeInMainWorld('authorizationBrowser', {
+  openAuthorizationWindow,
+  openTaobaoWindow: openAuthorizationWindow,
+  extractCredentials: (payload) => ipcRenderer.invoke('authorization:extract-taobao-credentials', payload),
+  getCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:get-company-credentials', payload),
+  hideWindow: () => ipcRenderer.invoke('authorization:hide-taobao-window'),
+  setCompanyPoll: (payload) => ipcRenderer.invoke('authorization:set-company-poll', payload),
+  refreshCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:refresh-company-credentials', payload),
+  showCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:show-company-credentials', payload),
+  hideCompanyWindow: (payload) => ipcRenderer.invoke('authorization:hide-company-window', payload),
+  getCompanyWindowStatus: (payload) => ipcRenderer.invoke('authorization:get-company-window-status', payload),
+  closeWindow: () => ipcRenderer.invoke('authorization:close-taobao-window'),
+  onNavigationCommand: (callback) => {
+    const listeners = ['back', 'forward', 'reload', 'navigate', 'poll', 'refresh', 'cookie'].map((command) => {
+      const channel = `authorization-browser:${command}`;
+      const listener = (_event, payload) => callback(channel, payload);
+      ipcRenderer.on(channel, listener);
+      return { channel, listener };
+    });
+    return () => {
+      for (const { channel, listener } of listeners) {
+        ipcRenderer.removeListener(channel, listener);
+      }
+    };
+  },
+});
+
 // 通知中心与托盘桥接：主进程只接收规范化后的通知状态，不直接访问业务接口。
 contextBridge.exposeInMainWorld('notifyBridge', {
   notifyIncoming: (payload) => ipcRenderer.send('notify:incoming', payload),
@@ -55,4 +96,3 @@ contextBridge.exposeInMainWorld('notifyBridge', {
     return () => ipcRenderer.removeListener('notify:open-notify', listener);
   },
 });
-

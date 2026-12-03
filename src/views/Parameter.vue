@@ -179,7 +179,7 @@
               </el-icon>
             </template>
           </el-input>
-          <span class="platform-count">{{ platformTotal }} 个平台</span>
+          <span class="platform-count">{{ platformLoading ? '加载中…' : `${platformTotal} 个平台` }}</span>
         </div>
       </div>
 
@@ -221,6 +221,39 @@
         <p>请更换平台名称、编号或平台 ID 重试</p>
       </div>
 
+
+      <!-- =========================
+           平台卡片（加载中占位骨架）
+           ========================= -->
+      <div
+          v-else-if="platformLoading && platforms.length === 0"
+          class="platform-grid platform-grid-skeleton"
+      >
+        <div
+            v-for="n in 10"
+            :key="`platform-skeleton-${n}`"
+            class="platform-card skeleton-card"
+            aria-hidden="true"
+        >
+          <div class="skeleton-row">
+            <div class="skeleton-block skeleton-icon"></div>
+            <div class="skeleton-lines">
+              <div class="skeleton-block skeleton-line skeleton-w-name"></div>
+              <div class="skeleton-block skeleton-line skeleton-w-id"></div>
+            </div>
+          </div>
+          <div class="skeleton-block skeleton-line skeleton-w-desc"></div>
+          <div class="skeleton-divider"></div>
+          <div class="skeleton-row skeleton-stat-row">
+            <div class="skeleton-block skeleton-line skeleton-w-stat"></div>
+            <div class="skeleton-divider skeleton-divider-v"></div>
+            <div class="skeleton-block skeleton-line skeleton-w-stat"></div>
+          </div>
+          <div class="skeleton-divider"></div>
+          <div class="skeleton-block skeleton-entry"></div>
+          <div class="skeleton-block skeleton-entry"></div>
+        </div>
+      </div>
 
       <!-- =========================
            平台卡片
@@ -343,6 +376,23 @@
 
               </div>
 
+              <div
+                  class="config-entry config-entry-auth"
+                  @click="openProductAuthorization(platform)"
+              >
+                <div class="config-entry-left">
+                  <div class="config-entry-icon auth-entry-icon">
+                    <el-icon><Collection /></el-icon>
+                  </div>
+                  <div>
+                    <div class="config-entry-title">商品授权</div>
+                    <div class="config-entry-desc">
+                      {{ getProductAuthCardStatus(platform) }}
+                    </div>
+                  </div>
+                </div>
+                <el-icon class="config-arrow"><ArrowRight /></el-icon>
+              </div>
 
               <!-- 删除平台 -->
               <el-button
@@ -362,6 +412,162 @@
         </div>
       </div>
     </section>
+
+    <el-dialog
+        v-model="productAuthVisible"
+        title="商品 Cookie 授权"
+        width="580px"
+        class="product-auth-dialog fixed-body-dialog"
+        align-center
+        :close-on-click-modal="true"
+        :close-on-press-escape="true"
+        :show-close="true"
+        @open="refreshProductAuthProfile"
+    >
+      <div v-if="productAuthPlatform" class="product-auth-summary">
+        <div class="platform-icon" :class="[`platform-icon-${productAuthPlatform.color || 'blue'}`, { 'platform-icon-compact': (productAuthPlatform.icon || productAuthPlatform.name?.slice(0, 1) || '').length > 2 }]">
+          {{ productAuthPlatform.icon || productAuthPlatform.name?.slice(0, 1) }}
+        </div>
+        <div class="product-auth-summary-copy">
+          <strong>{{ productAuthPlatform.name }}</strong>
+          <span>商品 ID：{{ productAuthPlatform.id }}</span>
+        </div>
+        <el-tag v-if="productAuthProfile?.cookieCount" type="warning" effect="plain">登录状态未验证</el-tag>
+        <el-tag v-else type="info" effect="plain">尚未读取 Cookie</el-tag>
+      </div>
+      <div class="product-auth-flow">
+        <div
+            class="product-auth-step"
+            :class="{
+              'is-done': Boolean(productAuthUrl),
+              'is-current': !productAuthUrl
+            }"
+        >
+          <span>1</span>
+          <strong>填写地址</strong>
+        </div>
+        <div class="product-auth-step">
+          <span>2</span>
+          <strong>登录平台</strong>
+        </div>
+        <div class="product-auth-step">
+          <span>3</span>
+          <strong>读取 Cookie</strong>
+        </div>
+      </div>
+      <div class="product-auth-state">
+        <div class="product-auth-state-copy">
+          <span class="product-auth-state-label">Cookie 状态 · 登录状态未验证</span>
+          <span v-if="productAuthProfile?.cookieCount">
+            检测到 {{ productAuthProfile.cookieCount }} 条 · 最近读取 {{ formatProductAuthDate(productAuthProfile.extractedAt) }}
+          </span>
+          <span v-else>尚未读取 Cookie</span>
+        </div>
+        <el-button
+            v-if="productAuthProfile?.cookieCount"
+            :disabled="openingProductAuth"
+            @click="showProductCookie"
+        >
+          查看 Cookie
+        </el-button>
+      </div>
+      <el-form class="product-auth-form" label-position="top">
+        <el-form-item label="平台官方登录地址">
+          <el-input
+              v-model="productAuthUrl"
+              placeholder="请输入此商品对应平台的官方 HTTPS 地址"
+              clearable
+              @keyup.enter="launchProductAuthorization"
+          />
+          <div class="form-tip">
+            仅用于当前商品 · 允许域名：{{ getProductAuthDomainHint(productAuthPlatform) }}
+          </div>
+        </el-form-item>
+      </el-form>
+      <div class="product-auth-privacy">
+        <span class="product-auth-privacy-mark" aria-hidden="true">i</span>
+        登录将在独立窗口进行，不会读取或保存账号密码。
+      </div>
+      <template #footer>
+        <el-button @click="productAuthVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="openingProductAuth" @click="launchProductAuthorization">
+          {{ productAuthProfile?.cookieCount ? '打开 / 继续登录' : '打开登录窗口' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+        v-model="productCookieDialogVisible"
+        class="product-cookie-dialog-shell fixed-body-dialog"
+        :title="`${productAuthPlatform?.name || '商品'} · Cookie 明细`"
+        width="min(920px, calc(100vw - 32px))"
+        align-center
+        append-to-body
+        destroy-on-close
+        :close-on-click-modal="true"
+        :close-on-press-escape="true"
+        @closed="clearProductCookieDialog"
+    >
+      <div v-if="productCookieData" class="product-cookie-dialog">
+        <div class="product-cookie-toolbar">
+          <div class="product-cookie-summary">
+            <div class="product-cookie-count">
+              <strong>{{ productCookieData.cookies.length }}</strong>
+              <span>条 Cookie</span>
+            </div>
+            <div class="product-cookie-summary-copy">
+              <strong>最近读取</strong>
+              <span>{{ formatProductAuthDate(productCookieData.extractedAt) }}</span>
+            </div>
+          </div>
+          <div class="product-cookie-actions">
+            <el-input
+                v-model="productCookieSearch"
+                class="product-cookie-search"
+                placeholder="搜索 Key / Value / 域名"
+                clearable
+            >
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+            <el-button @click="copyProductCookie(productCookieData.cookieHeader, '全部 Cookie')">复制全部 Cookie</el-button>
+            <el-button type="primary" @click="copyProductCookie(JSON.stringify(productCookieData.cookies, null, 2), 'Cookie JSON')">
+              复制完整 JSON
+            </el-button>
+          </div>
+        </div>
+        <div class="product-cookie-table-wrap">
+          <el-table
+              class="product-cookie-table"
+              :data="filteredProductCookies"
+              max-height="min(52vh, 470px)"
+              stripe
+              empty-text="没有匹配的 Cookie"
+          >
+            <el-table-column label="Key" width="190">
+              <template #default="{ row }">
+                <span class="cookie-key" :title="`${row.domain}${row.path}`">{{ row.name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="Value" min-width="300">
+              <template #default="{ row }">
+                <span class="cookie-value" :title="row.value">{{ row.value }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="82" align="right">
+              <template #default="{ row }">
+                <el-button class="cookie-copy-btn" size="small" text type="primary" @click="copyProductCookie(row.value, row.name)">
+                  复制
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+      <el-skeleton v-else-if="productCookieLoading" :rows="6" animated />
+      <template #footer>
+        <el-button @click="productCookieDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <!-- =========================
          添加 / 编辑平台弹窗
@@ -771,6 +977,22 @@ const PLATFORM_OPTIONS = [
   },
 ]
 
+const PRODUCT_AUTH_DOMAINS = {
+  xhs: ['xiaohongshu.com', 'xhscdn.com'],
+  soul: ['soulapp.cn'],
+  taqu: ['taqu.cn'],
+  klmb: ['kelam.cn', 'klmb.com'],
+  kuai: ['kuaishou.com'],
+  douyin: ['douyin.com', 'iesdouyin.com'],
+  eggie: ['163.com', 'ds.163.com', 'pay.163.com'],
+  d5rg: ['163.com', 'ds.163.com', 'pay.163.com'],
+  mhxy: ['163.com', 'ds.163.com', 'pay.163.com'],
+  mhxy_m: ['163.com', 'ds.163.com', 'pay.163.com'],
+  yjwj_c: ['163.com', 'ds.163.com', 'pay.163.com'],
+  yjwj_m: ['163.com', 'ds.163.com', 'pay.163.com'],
+  dhxy_m: ['163.com', 'ds.163.com', 'pay.163.com'],
+}
+
 
 export default {
 
@@ -856,6 +1078,16 @@ export default {
       platformDeviceLoading: false,
       // 只有用户主动改动过设备选择才提交全量覆盖，避免误清空已有绑定
       deviceSelectionDirty: false,
+
+      productAuthVisible: false,
+      productAuthPlatform: null,
+      productAuthUrl: '',
+      openingProductAuth: false,
+      productAuthProfile: null,
+      productCookieDialogVisible: false,
+      productCookieLoading: false,
+      productCookieData: null,
+      productCookieSearch: '',
     }
   },
 
@@ -875,14 +1107,24 @@ export default {
       return this.platforms.reduce((sum, p) => sum + (p.configs || []).filter(c => c.enabled !== false).length, 0)
     },
 
+    filteredProductCookies() {
+      const list = this.productCookieData?.cookies || []
+      const keyword = String(this.productCookieSearch || '').trim().toLowerCase()
+      if (!keyword) return list
+      return list.filter((item) => [item.name, item.value, item.domain, item.path]
+          .some((value) => String(value ?? '').toLowerCase().includes(keyword)))
+    },
+
   },
 
 
   created() {
     this.fetchPlatforms()
+    window.addEventListener('focus', this.refreshProductAuthProfile)
   },
 
   beforeUnmount() {
+    window.removeEventListener('focus', this.refreshProductAuthProfile)
     if (this.searchTimer) {
       clearTimeout(this.searchTimer)
       this.searchTimer = null
@@ -953,6 +1195,152 @@ export default {
 
     openRuleTool() {
       this.$router.push({ name: 'RechargeRuleTool' })
+    },
+
+    openProductAuthorization(platform) {
+      const savedUrl = localStorage.getItem(`product_auth_url:${platform.id}`)
+      const fallbackUrl = String(savedUrl || '').trim()
+      this.productAuthPlatform = platform
+      this.productAuthUrl = fallbackUrl
+      this.refreshProductAuthProfile()
+      this.productAuthVisible = true
+    },
+
+    getProductAuthProfile(platform = this.productAuthPlatform) {
+      if (!platform) return null
+      try {
+        const authStore = useAuthStore()
+        const tenantId = String(authStore.tenantId || '')
+        const targetId = `platform-${platform.id}`
+        const raw = localStorage.getItem(`authorization_profile:product:${tenantId}:${targetId}`)
+        return raw ? JSON.parse(raw) : null
+      } catch (error) {
+        console.warn('读取商品 Cookie 状态失败:', error)
+        return null
+      }
+    },
+
+    getProductAuthCardStatus(platform) {
+      const profile = this.getProductAuthProfile(platform)
+      return profile?.cookieCount
+        ? `本机记录 ${profile.cookieCount} 条 Cookie · 登录状态未验证，点击查看或继续登录`
+        : '首次填写登录地址，之后可直接打开会话'
+    },
+
+    refreshProductAuthProfile() {
+      this.productAuthProfile = this.getProductAuthProfile()
+    },
+
+    formatProductAuthDate(value) {
+      if (!value) return '未知'
+      const date = new Date(value)
+      return Number.isNaN(date.getTime())
+        ? String(value)
+        : date.toLocaleString('zh-CN', { hour12: false })
+    },
+
+    async showProductCookie() {
+      if (!this.productAuthPlatform) return
+      this.productCookieDialogVisible = true
+      this.productCookieLoading = true
+      this.productCookieData = null
+      this.productCookieSearch = ''
+      try {
+        const authStore = useAuthStore()
+        const result = await window.authorizationBrowser?.getCompanyCredentials?.({
+          provider: 'product',
+          tenantId: String(authStore.tenantId || ''),
+          targetId: `platform-${this.productAuthPlatform.id}`,
+        })
+        if (!result) throw new Error('当前桌面端不支持直接查看 Cookie，请重启应用后重试')
+        this.productCookieData = result
+        const key = `authorization_profile:product:${result.tenantId}:${result.targetId}`
+        const profile = {
+          cookieCount: result.cookieCount,
+          fingerprint: result.fingerprint,
+          extractedAt: result.extractedAt,
+          currentUrl: result.currentUrl,
+          syncStatus: 'local',
+        }
+        localStorage.setItem(key, JSON.stringify(profile))
+        this.productAuthProfile = profile
+      } catch (error) {
+        console.error('读取商品 Cookie 明细失败:', error)
+        ElMessage.error(error?.message || '读取商品 Cookie 失败')
+        this.productCookieDialogVisible = false
+      } finally {
+        this.productCookieLoading = false
+      }
+    },
+
+    async copyProductCookie(text, label) {
+      if (!text) return
+      try {
+        await navigator.clipboard.writeText(text)
+        ElMessage.success(`已复制${label}`)
+      } catch (error) {
+        console.error('复制商品 Cookie 失败:', error)
+        ElMessage.error('复制失败，请检查剪贴板权限')
+      }
+    },
+
+    clearProductCookieDialog() {
+      this.productCookieData = null
+      this.productCookieSearch = ''
+    },
+
+    getProductAuthDomainHint(platform) {
+      const code = String(platform?.code || platform?.platformType || '').trim()
+      const domains = PRODUCT_AUTH_DOMAINS[code]
+      return domains?.length ? domains.join(' / ') : '该商品平台官方域名'
+    },
+
+    async launchProductAuthorization() {
+      const platform = this.productAuthPlatform
+      const api = window.authorizationBrowser?.openAuthorizationWindow
+      if (!platform) return
+      if (!api) {
+        ElMessage.warning('商品授权仅支持桌面端')
+        return false
+      }
+      let url
+      try {
+        url = new URL(this.productAuthUrl.trim())
+        const code = String(platform.code || platform.platformType || '').trim()
+        const allowedHosts = PRODUCT_AUTH_DOMAINS[code] || []
+        const allowed = allowedHosts.length
+          ? allowedHosts.some(domain =>
+              url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+            )
+          : url.hostname.length > 0
+        if (url.protocol !== 'https:' || !allowed) throw new Error('链接无效')
+        if (!allowedHosts.length) {
+          ElMessage.info(`未配置「${platform.name}」的官方域名白名单，请确认地址确属该平台`)
+        }
+      } catch {
+        ElMessage.warning(`请输入${platform.name}官方 HTTPS 登录链接`)
+        return false
+      }
+
+      this.openingProductAuth = true
+      try {
+        localStorage.setItem(`product_auth_url:${platform.id}`, url.href)
+        const authStore = useAuthStore()
+        await api({
+          provider: 'product',
+          tenantId: String(authStore.tenantId || ''),
+          targetId: `platform-${platform.id}`,
+          targetName: platform.name,
+          url: url.href,
+          allowedHosts: (PRODUCT_AUTH_DOMAINS[String(platform.code || platform.platformType || '').trim()] || []),
+        })
+        return true
+      } catch (error) {
+        ElMessage.error(error?.message || '打开商品授权窗口失败')
+        return false
+      } finally {
+        this.openingProductAuth = false
+      }
     },
 
     // 打开网易实时商品中心
@@ -1647,6 +2035,105 @@ export default {
   gap: 18px;
 }
 
+/* =========================================================
+   平台列表加载骨架
+   ========================================================= */
+.platform-grid-skeleton {
+  pointer-events: none;
+}
+
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  min-height: 340px;
+  box-sizing: border-box;
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skeleton-stat-row {
+  justify-content: space-between;
+}
+
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-block {
+  border-radius: 8px;
+  /* 显式给两套中性色，避免依赖 color-mix（Electron 23 内核不支持） */
+  background-color: rgba(120, 132, 152, .20);
+  /* 扫光只做一层渐变叠加，不依赖额外元素 */
+  background-image: linear-gradient(
+      100deg,
+      transparent 20%,
+      rgba(255, 255, 255, .55) 50%,
+      transparent 80%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+html.dark .skeleton-block {
+  background-color: rgba(255, 255, 255, .10);
+  background-image: linear-gradient(
+      100deg,
+      transparent 20%,
+      rgba(255, 255, 255, .12) 50%,
+      transparent 80%
+  );
+}
+
+.skeleton-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  flex: none;
+}
+
+.skeleton-line {
+  height: 13px;
+}
+
+.skeleton-w-name { width: 82px; height: 16px; }
+.skeleton-w-id { width: 48px; height: 10px; }
+.skeleton-w-desc { width: 96px; height: 10px; }
+.skeleton-w-stat { width: 52px; }
+
+.skeleton-entry {
+  height: 44px;
+}
+
+.skeleton-divider {
+  height: 1px;
+  background: var(--app-border);
+  opacity: .55;
+}
+
+.skeleton-divider-v {
+  width: 1px;
+  height: 22px;
+  opacity: .55;
+}
+
+@keyframes skeleton-sweep {
+  0% { background-position: 140% 0; }
+  100% { background-position: -40% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block { animation: none; }
+}
+
 
 /* =========================================================
    Platform Card
@@ -1894,11 +2381,13 @@ export default {
 
 .footer-actions {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.config-entry {
+.config-entry,
+.config-entry-auth {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -1962,10 +2451,427 @@ export default {
 }
 
 .delete-platform-button {
+  align-self: flex-end;
   flex-shrink: 0;
   margin-right: 4px;
   padding: 8px 7px;
   font-size: 11px;
+}
+
+.product-auth-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-border-light);
+  border-radius: 12px;
+}
+
+.product-auth-summary .platform-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 12px;
+  font-size: 19px;
+}
+
+.product-auth-summary .platform-icon-compact {
+  font-size: 12px;
+}
+
+.product-auth-summary-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.product-auth-summary-copy strong,
+.product-auth-summary-copy span {
+  display: block;
+}
+
+.product-auth-summary-copy strong {
+  color: var(--app-text-primary);
+  font-size: 14px;
+}
+
+.product-auth-summary-copy span {
+  margin-top: 4px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.product-auth-summary .el-tag {
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+.product-auth-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 14px 14px 12px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-border-light);
+  border-radius: 12px;
+}
+
+/* 每段自带一条从圆心向右延伸的细线，被下一颗圆点盖住，天然对齐 */
+.product-auth-step {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--app-text-muted);
+}
+
+.product-auth-step:not(:last-child)::after {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 100%;
+  height: 1px;
+  background: var(--app-border);
+  content: '';
+}
+
+.product-auth-step > span {
+  display: grid;
+  position: relative;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  border: 2px solid var(--app-bg-subtle);
+  border-radius: 50%;
+  color: var(--app-text-muted);
+  background: var(--app-bg-hover);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.product-auth-step strong {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.product-auth-step.is-current {
+  color: var(--app-text-primary);
+}
+
+.product-auth-step.is-current > span {
+  border-color: var(--app-accent-soft);
+  color: var(--app-accent-contrast);
+  background: var(--app-accent);
+  box-shadow: 0 0 0 4px var(--app-accent-soft);
+}
+
+.product-auth-step.is-current strong {
+  font-weight: 650;
+}
+
+.product-auth-step.is-done {
+  color: var(--app-text-secondary);
+}
+
+.product-auth-step.is-done > span {
+  color: #22a06b;
+  background: #edf9f3;
+}
+
+.product-auth-step.is-done:not(:last-child)::after {
+  background: var(--app-accent);
+}
+
+.product-auth-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-border-light);
+  border-radius: 12px;
+}
+
+.product-auth-state-copy {
+  min-width: 0;
+}
+
+.product-auth-state-copy span {
+  display: block;
+}
+
+.product-auth-state-copy .product-auth-state-label {
+  margin-bottom: 5px;
+  color: var(--app-text-muted);
+  font-size: 11px;
+  letter-spacing: .2px;
+}
+
+.product-auth-state-copy > span:not(.product-auth-state-label) {
+  color: var(--app-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.product-auth-state .el-button {
+  flex-shrink: 0;
+}
+
+.product-auth-form :deep(.el-form-item) {
+  margin-bottom: 12px;
+}
+
+.product-auth-form :deep(.el-form-item__label) {
+  color: var(--app-text-primary);
+  font-weight: 600;
+}
+
+.product-auth-form .form-tip {
+  margin-top: 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.product-auth-privacy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  color: var(--app-text-secondary);
+  background: var(--app-accent-soft);
+  border: 1px solid var(--app-border-light);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.product-auth-privacy-mark {
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  place-items: center;
+  border: 1px solid var(--app-accent);
+  border-radius: 50%;
+  color: var(--app-accent-strong);
+  background: var(--app-bg-elevated);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.product-auth-dialog :deep(.el-dialog__body) {
+  padding-top: 20px;
+}
+
+.product-auth-dialog :deep(.el-dialog__footer) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.product-auth-dialog :deep(.el-dialog__footer .el-button + .el-button) {
+  margin-left: 0;
+}
+
+:deep(.product-auth-dialog .el-dialog__footer .el-button--primary) {
+  min-width: 148px;
+  height: 36px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: linear-gradient(135deg, var(--app-accent), var(--app-accent-strong)) !important;
+  color: var(--app-accent-contrast) !important;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(230, 126, 34, .22);
+}
+
+:deep(.product-auth-dialog .el-dialog__footer .el-button--primary:hover) {
+  filter: brightness(1.06);
+}
+
+.product-cookie-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-border-light);
+  border-radius: 12px;
+}
+
+.product-cookie-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.product-cookie-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-right: 16px;
+  border-right: 1px solid var(--app-border);
+}
+
+.product-cookie-count strong {
+  color: var(--app-accent-strong);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.product-cookie-count span {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.product-cookie-summary-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.product-cookie-summary-copy strong {
+  color: var(--app-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.product-cookie-summary-copy span {
+  color: var(--app-text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.product-cookie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.product-cookie-search {
+  width: 208px;
+}
+
+.product-cookie-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.product-cookie-actions :deep(.el-button--primary) {
+  height: 32px !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: linear-gradient(135deg, var(--app-accent), var(--app-accent-strong)) !important;
+  color: var(--app-accent-contrast) !important;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgba(230, 126, 34, .18);
+}
+
+.product-cookie-actions :deep(.el-button--primary:hover) {
+  filter: brightness(1.06);
+}
+
+.product-cookie-table-wrap {
+  overflow: hidden;
+  border: 1px solid var(--app-border-light);
+  border-radius: 12px;
+}
+
+.product-cookie-table {
+  --el-table-border-color: var(--app-border-light);
+  --el-table-header-bg-color: var(--app-bg-subtle);
+  --el-table-header-text-color: var(--app-text-secondary);
+  --el-table-text-color: var(--app-text-regular);
+  --el-table-row-hover-bg-color: var(--app-bg-hover);
+  --el-table-striped-bg-color: var(--app-bg-subtle);
+}
+
+.product-cookie-table :deep(th.el-table__cell) {
+  height: 36px;
+  padding: 0;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.product-cookie-table :deep(td.el-table__cell) {
+  padding: 5px 0;
+}
+
+.product-cookie-table :deep(.cell) {
+  padding: 0 12px;
+}
+
+.cookie-key,
+.cookie-value {
+  display: block;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cookie-key {
+  color: var(--app-text-primary);
+  font-weight: 600;
+}
+
+.cookie-value {
+  color: var(--app-text-secondary);
+}
+
+.cookie-copy-btn {
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .product-auth-flow {
+    gap: 2px;
+    padding: 12px 8px 10px;
+  }
+
+  .product-auth-step strong {
+    font-size: 11px;
+  }
+
+  .product-auth-summary {
+    flex-wrap: wrap;
+  }
+
+  .product-cookie-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .product-cookie-actions,
+  .product-cookie-search {
+    width: 100%;
+  }
+
+  .product-cookie-search {
+    flex: 1 1 auto;
+  }
 }
 
 
@@ -2330,4 +3236,41 @@ html.dark .platform-icon-orange { background: rgba(233, 154, 37, 0.14); }
 html.dark .platform-icon-purple { background: rgba(139, 92, 246, 0.14); }
 html.dark .platform-icon-green { background: rgba(34, 160, 107, 0.14); }
 html.dark .platform-icon-red { background: rgba(239, 93, 103, 0.14); }
+
+/* Cookie 明细弹窗被 teleport 到 body，el-dialog 根节点不带组件作用域属性，壳层样式必须全局写 */
+.product-cookie-dialog-shell .el-dialog__header {
+  margin-right: 0;
+  padding: 17px 22px 14px !important;
+  border-bottom: 1px solid var(--app-border-light);
+}
+
+.product-cookie-dialog-shell .el-dialog__title {
+  color: var(--app-text-primary);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.product-cookie-dialog-shell .el-dialog__headerbtn {
+  top: 15px;
+  right: 18px;
+}
+
+.product-cookie-dialog-shell .el-dialog__body {
+  padding: 18px 22px 4px !important;
+}
+
+.product-cookie-dialog-shell .el-dialog__footer {
+  padding: 12px 22px 18px !important;
+  border-top: 1px solid var(--app-border-light);
+}
+
+/* 深色下全局把 primary 文字设成近黑（给实心金按钮用），文字型复制按钮需改回金色 */
+html.dark .product-cookie-dialog-shell .cookie-copy-btn.el-button--primary.is-text {
+  color: var(--app-accent-strong);
+}
+
+html.dark .product-cookie-dialog-shell .cookie-copy-btn.el-button--primary.is-text:hover {
+  color: var(--app-accent);
+  background: var(--app-accent-soft);
+}
 </style>

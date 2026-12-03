@@ -77,6 +77,18 @@
           <span>订单处理工具</span>
         </div>
 
+        <div
+            class="nav-item"
+            :class="{ active: isActive('/admin/authorization') }"
+            @click="router.push('/admin/authorization')"
+        >
+          <el-icon>
+            <Key />
+          </el-icon>
+
+          <span>授权管理</span>
+        </div>
+
 
       </nav>
 
@@ -196,6 +208,18 @@
 
         <span>订单处理工具</span>
       </div>
+
+      <div
+          class="mobile-nav-item"
+          :class="{ active: isActive('/admin/authorization') }"
+          @click="router.push('/admin/authorization')"
+      >
+        <el-icon>
+          <Key />
+        </el-icon>
+
+        <span>授权管理</span>
+      </div>
     </div>
 
     <!-- =========================
@@ -229,6 +253,7 @@ import {
   Setting,
   Link,
   Wallet,
+  Key,
   Tools,
   ArrowDown,
   SwitchButton
@@ -589,11 +614,13 @@ async function handleCommand(command) {
   }
 
   .navigation {
-    margin-left: 25px;
+    margin-left: 12px;
+    gap: 0;
   }
 
   .nav-item {
-    padding: 0 13px;
+    padding: 0 8px;
+    font-size: 12px;
   }
 
   .online-status {

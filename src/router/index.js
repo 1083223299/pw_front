@@ -99,6 +99,15 @@ const routes = [
             },
 
             {
+                path: 'authorization',
+                name: 'Authorization',
+                component: () => import('@/views/Authorization.vue'),
+                meta: {
+                    title: '授权管理'
+                }
+            },
+
+            {
                 path: 'notify',
                 name: 'NotifyCenter',
                 component: () => import('@/views/NotifyCenter.vue'),
@@ -168,6 +177,15 @@ const routes = [
             //     },
             // },
         ],
+    },
+
+    {
+        path: '/authorization-browser',
+        name: 'AuthorizationBrowser',
+        component: () => import('@/views/AuthorizationBrowser.vue'),
+        meta: {
+            title: '淘宝人工登录'
+        }
     },
 
     // =========================

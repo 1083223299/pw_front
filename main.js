@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, screen, dialog, Notification, nativeTheme, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, screen, dialog, Notification, nativeTheme, safeStorage, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const packageMetadata = require('./package.json');
 
 // 桌面端运行环境：开发/打包命令通过 VITE_APP_ENV 注入，安装包则从 extraMetadata 读取。
@@ -46,6 +47,9 @@ log.transports.file.fileName = 'main.log';
 Object.assign(console, log.functions);
 
 let mainWindow = null;
+const authorizationWindows = new Map();
+const authorizationWindowHosts = new Map();
+const TAOBAO_SESSION_PARTITION_PREFIX = 'persist:taobao-auth';
 let tray = null;
 let trayNormalIcon = null;
 let localServer = null;
@@ -561,6 +565,388 @@ function createWindow() {
 
 function isMainWindowSender(event) {
   return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+}
+
+function getAllowedTaobaoUrl(value) {
+  let url;
+  try {
+    url = new URL(String(value || ''));
+  } catch {
+    throw new Error('淘宝链接格式无效');
+  }
+  const host = url.hostname.toLowerCase();
+  const allowed = ['taobao.com', 'tmall.com', 'alipay.com'].some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
+  if (url.protocol !== 'https:' || !allowed) {
+    throw new Error('仅允许打开 HTTPS 淘宝、天猫或支付宝官方页面');
+  }
+  return url.href;
+}
+
+function getAllowedAuthorizationUrl(value, provider = 'taobao', allowedHosts = []) {
+  if (provider === 'taobao') return getAllowedTaobaoUrl(value);
+  let url;
+  try {
+    url = new URL(String(value || ''));
+  } catch {
+    throw new Error('商品登录链接格式无效');
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || !host) {
+    throw new Error('商品登录链接必须使用 HTTPS 官方域名');
+  }
+  if (!Array.isArray(allowedHosts) || allowedHosts.length === 0) return url.href;
+  const allowed = allowedHosts.some((domain) =>
+    host === String(domain).toLowerCase() || host.endsWith(`.${String(domain).toLowerCase()}`)
+  );
+  if (!allowed) throw new Error('商品登录链接不属于当前平台官方域名');
+  return url.href;
+}
+
+function isAllowedAuthorizationNavigation(value, provider = 'taobao', allowedHosts = []) {
+  try {
+    getAllowedAuthorizationUrl(value, provider, allowedHosts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getAuthorizationPartition(provider, tenantId, targetId) {
+  const tenant = String(tenantId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const target = String(targetId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return `${TAOBAO_SESSION_PARTITION_PREFIX}:${provider}:${tenant}:${target}`;
+}
+
+function mergeAuthorizationCookies(cookieLists) {
+  const seen = new Set();
+  const merged = [];
+  for (const list of cookieLists) {
+    if (!Array.isArray(list)) continue;
+    for (const cookie of list) {
+      if (!cookie?.name) continue;
+      const key = `${cookie.domain || ''}|${cookie.path || '/'}|${cookie.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({
+        name: cookie.name,
+        value: cookie.value ?? '',
+        domain: cookie.domain ?? '',
+        path: cookie.path ?? '/',
+        secure: Boolean(cookie.secure),
+        httpOnly: Boolean(cookie.httpOnly),
+        sameSite: cookie.sameSite ?? 'unspecified',
+        expirationDate: cookie.expirationDate ?? null,
+      });
+    }
+  }
+  return merged;
+}
+
+function formatAuthorizationCookieHeader(cookies) {
+  const seen = new Set();
+  const pairs = [];
+  for (const cookie of cookies) {
+    if (!cookie?.name || seen.has(cookie.name)) continue;
+    seen.add(cookie.name);
+    pairs.push(`${cookie.name}=${cookie.value ?? ''}`);
+  }
+  return pairs.join('; ');
+}
+
+async function readAuthorizationCredentials(host, payload = {}) {
+  const tenantId = String(host.tenantId || payload.tenantId || '').trim();
+  const partition = getAuthorizationPartition(host.provider, tenantId, host.targetId);
+  const credentialSession = session.fromPartition(partition);
+  const urls = host.provider === 'taobao'
+    ? [
+        'https://www.taobao.com/',
+        'https://world.taobao.com/',
+        'https://login.taobao.com/',
+        'https://www.tmall.com/',
+        'https://www.alipay.com/',
+      ]
+    : [];
+  const allCookies = await credentialSession.cookies.get({});
+  const lists = [allCookies, ...(await Promise.all(urls.map(url => credentialSession.cookies.get({ url }))))];
+  const cookies = mergeAuthorizationCookies(lists);
+  if (cookies.length === 0) throw new Error('当前会话未读取到 Cookie，请先打开登录窗口并完成登录');
+
+  const cookieHeader = formatAuthorizationCookieHeader(cookies);
+  const loginCookieNames = new Set(['cookie2', 'unb', 'lgc', 'tracknick', '_nk_', 'uc1', 'uc3']);
+  const hasLoginMarker = cookies.some(cookie =>
+    loginCookieNames.has(String(cookie.name || '').toLowerCase()) &&
+    String(cookie.value || '').trim()
+  );
+  if (host.provider === 'taobao' && !hasLoginMarker) {
+    throw new Error('当前淘宝会话没有有效登录标记，请重新登录后再查看 Cookie');
+  }
+
+  return {
+    provider: host.provider,
+    targetId: host.targetId,
+    tenantId,
+    currentUrl: String(payload.currentUrl || '').trim(),
+    cookieHeader,
+    cookies,
+    cookieCount: cookies.length,
+    fingerprint: crypto.createHash('sha256').update(cookieHeader).digest('hex'),
+    extractedAt: new Date().toISOString(),
+  };
+}
+
+function setupAuthorizationBrowserIpc() {
+  ipcMain.handle('authorization:capabilities', () => ({
+    version: 2,
+    openWindow: true,
+    extractCredentials: true,
+    productAuthorization: true,
+  }));
+
+  ipcMain.handle('authorization:open-taobao-window', async (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权打开淘宝登录窗口');
+    const requestedProvider = String(payload.provider || 'taobao');
+    const provider = requestedProvider === 'product' ? 'product' : 'taobao';
+    const allowedHosts = Array.isArray(payload.allowedHosts) ? payload.allowedHosts : [];
+    const url = getAllowedAuthorizationUrl(payload.url, provider, allowedHosts);
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || payload.companyId || '').trim();
+    if (!targetId || targetId.length > 128) throw new Error('授权对象编号无效');
+    const targetName = String(payload.targetName || payload.companyName || targetId).trim().slice(0, 60);
+    const windowKey = `${provider}:${tenantId}:${targetId}`;
+    const partition = getAuthorizationPartition(provider, tenantId, targetId);
+    let initialUrl = url;
+    let hasSavedTaobaoLogin = false;
+    if (provider === 'taobao' && payload.forceLogin !== true) {
+      const savedSession = session.fromPartition(partition);
+      const cookies = await savedSession.cookies.get({});
+      const loginCookieNames = new Set(['cookie2', 'unb', 'lgc', 'tracknick', '_nk_', 'uc1', 'uc3']);
+      hasSavedTaobaoLogin = cookies.some(cookie =>
+        loginCookieNames.has(String(cookie.name || '').toLowerCase()) &&
+        String(cookie.value || '').trim()
+      );
+      if (hasSavedTaobaoLogin) initialUrl = 'https://www.taobao.com/';
+    }
+
+    const existing = authorizationWindows.get(windowKey);
+    if (existing && !existing.isDestroyed()) {
+      if (payload.forceLogin === true || hasSavedTaobaoLogin) {
+        existing.webContents.send('authorization-browser:navigate', initialUrl);
+      }
+      existing.webContents.send('authorization-browser:poll', Number(payload.pollMinutes) || 0);
+      existing.show();
+      existing.focus();
+      return { opened: true, reused: true };
+    }
+
+    const browserWindow = new BrowserWindow({
+      width: 1120,
+      height: 820,
+      minWidth: 760,
+      minHeight: 560,
+      title: `${provider === 'product' ? '商品' : '淘宝'}人工登录 · ${targetName}`,
+      icon: path.join(__dirname, 'src', 'assets', 'images', 'logo32.png'),
+      parent: mainWindow,
+      show: false,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: false,
+        webviewTag: true,
+        backgroundThrottling: false,
+      },
+    });
+    authorizationWindows.set(windowKey, browserWindow);
+    authorizationWindowHosts.set(browserWindow.webContents.id, {
+      provider,
+      targetId,
+      tenantId,
+      allowedHosts,
+    });
+    browserWindow.webContents.on('will-attach-webview', (attachEvent, webPreferences, params) => {
+      delete webPreferences.preload;
+      webPreferences.nodeIntegration = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.backgroundThrottling = false;
+      params.partition = partition;
+      try {
+        params.src = getAllowedAuthorizationUrl(params.src, provider, allowedHosts);
+      } catch {
+        attachEvent.preventDefault();
+      }
+    });
+    browserWindow.setMenu(Menu.buildFromTemplate([
+      {
+        label: '浏览',
+        submenu: [
+          { label: '后退', accelerator: 'Alt+Left', click: () => browserWindow.webContents.send('authorization-browser:back') },
+          { label: '前进', accelerator: 'Alt+Right', click: () => browserWindow.webContents.send('authorization-browser:forward') },
+          { type: 'separator' },
+          { label: '刷新页面', accelerator: 'Ctrl+R', click: () => browserWindow.webContents.send('authorization-browser:reload') },
+        ],
+      },
+    ]));
+    browserWindow.setMenuBarVisibility(false);
+    browserWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    browserWindow.once('ready-to-show', () => browserWindow.show());
+    browserWindow.on('close', (closeEvent) => {
+      if (!browserWindow.isDestroyed()) {
+        closeEvent.preventDefault();
+        browserWindow.hide();
+      }
+    });
+    browserWindow.on('closed', () => {
+      authorizationWindowHosts.delete(browserWindow.webContents.id);
+      if (authorizationWindows.get(windowKey) === browserWindow) authorizationWindows.delete(windowKey);
+    });
+
+    const appUrl = new URL(mainWindow.webContents.getURL());
+    appUrl.hash = `/authorization-browser?url=${encodeURIComponent(initialUrl)}&provider=${provider}&target=${encodeURIComponent(targetName)}&targetId=${encodeURIComponent(targetId)}&companyId=${encodeURIComponent(payload.companyId || '')}&tenantId=${encodeURIComponent(tenantId)}&poll=${encodeURIComponent(payload.pollMinutes ?? 0)}&allowedHosts=${encodeURIComponent(JSON.stringify(allowedHosts))}`;
+    try {
+      await browserWindow.loadURL(appUrl.href);
+    } catch (error) {
+      authorizationWindows.delete(windowKey);
+      if (!browserWindow.isDestroyed()) browserWindow.destroy();
+      console.error('打开淘宝人工登录窗口失败:', error);
+      throw new Error('打开淘宝人工登录窗口失败');
+    }
+    return { opened: true, reused: false };
+  });
+
+  ipcMain.handle('authorization:extract-taobao-credentials', async (event, payload = {}) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow.isDestroyed()) throw new Error('登录窗口无效');
+    const host = authorizationWindowHosts.get(browserWindow.webContents.id);
+    if (!host?.targetId) throw new Error('无法识别当前授权对象');
+    return readAuthorizationCredentials(host, payload);
+  });
+
+  ipcMain.handle('authorization:get-company-credentials', async (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权读取授权凭证');
+    const provider = String(payload.provider || 'taobao');
+    if (!['taobao', 'product'].includes(provider)) throw new Error('授权平台无效');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    if (!targetId || targetId.length > 128) throw new Error('授权对象编号无效');
+    return readAuthorizationCredentials({ provider, tenantId, targetId }, payload);
+  });
+
+  ipcMain.handle('authorization:close-taobao-window', (event) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow.isDestroyed()) return { closed: false };
+    const isAuthorizationWindow = [...authorizationWindows.values()].includes(browserWindow);
+    if (!isAuthorizationWindow) throw new Error('无权关闭此窗口');
+    browserWindow.hide();
+    return { closed: true };
+  });
+
+  ipcMain.handle('authorization:hide-taobao-window', (event) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow.isDestroyed()) return { hidden: false };
+    if (![...authorizationWindows.values()].includes(browserWindow)) throw new Error('无权隐藏此窗口');
+    browserWindow.hide();
+    return { hidden: true };
+  });
+
+  ipcMain.handle('authorization:set-company-poll', (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权设置授权定时');
+    const provider = String(payload.provider || 'taobao');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    const minutes = Math.max(0, Math.min(1440, Number(payload.minutes) || 0));
+    if (!targetId) throw new Error('授权对象编号无效');
+    const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
+    if (browserWindow && !browserWindow.isDestroyed()) {
+      browserWindow.webContents.send('authorization-browser:poll', minutes);
+    }
+    return { updated: true, minutes };
+  });
+
+  ipcMain.handle('authorization:refresh-company-credentials', (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权刷新授权凭证');
+    const provider = String(payload.provider || 'taobao');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
+    if (!browserWindow || browserWindow.isDestroyed()) throw new Error('请先唤起登录窗口');
+    browserWindow.show();
+    browserWindow.focus();
+    browserWindow.webContents.send('authorization-browser:refresh');
+    return { refreshed: true };
+  });
+
+  ipcMain.handle('authorization:show-company-credentials', (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权查看授权凭证');
+    const provider = String(payload.provider || 'taobao');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
+    if (!browserWindow || browserWindow.isDestroyed()) throw new Error('请先唤起登录窗口');
+    browserWindow.show();
+    browserWindow.focus();
+    browserWindow.webContents.send('authorization-browser:cookie');
+    return { opened: true };
+  });
+
+  ipcMain.handle('authorization:hide-company-window', (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权隐藏授权窗口');
+    const provider = String(payload.provider || 'taobao');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
+    if (browserWindow && !browserWindow.isDestroyed()) browserWindow.hide();
+    return { hidden: true };
+  });
+
+  ipcMain.handle('authorization:get-company-window-status', (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权读取授权窗口状态');
+    const provider = String(payload.provider || 'taobao');
+    const tenantId = String(payload.tenantId || '').trim();
+    const targetId = String(payload.targetId || '').trim();
+    if (!targetId) throw new Error('授权对象编号无效');
+    const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
+    const opened = Boolean(browserWindow && !browserWindow.isDestroyed());
+    return {
+      opened,
+      visible: opened && browserWindow.isVisible(),
+    };
+  });
+
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return;
+    contents.on('will-navigate', (navigationEvent, targetUrl) => {
+      const host = authorizationWindowHosts.get(contents.hostWebContents?.id);
+      if (host && !isAllowedAuthorizationNavigation(targetUrl, host.provider, host.allowedHosts)) navigationEvent.preventDefault();
+    });
+    contents.on('will-redirect', (navigationEvent, targetUrl) => {
+      const host = authorizationWindowHosts.get(contents.hostWebContents?.id);
+      if (host && !isAllowedAuthorizationNavigation(targetUrl, host.provider, host.allowedHosts)) navigationEvent.preventDefault();
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      const hostId = contents.hostWebContents?.id;
+      const host = hostId ? authorizationWindowHosts.get(hostId) : null;
+      if (!isAllowedAuthorizationNavigation(url, host?.provider || 'taobao', host?.allowedHosts || [])) return { action: 'deny' };
+      const partition = host
+        ? getAuthorizationPartition(host.provider, host.tenantId, host.targetId)
+        : `${TAOBAO_SESSION_PARTITION_PREFIX}:unknown`;
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 960,
+          height: 720,
+          webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            partition,
+          },
+        },
+      };
+    });
+  });
 }
 
 /* ============================ 通知托盘与冒泡小窗 ============================ */
@@ -1110,6 +1496,7 @@ function setupIpc() {
 
   setupNotifyIpc();
   setupSettingsIpc();
+  setupAuthorizationBrowserIpc();
 }
 
 // macOS 菜单栏图标固定 16pt（@2x 为 32px）。素材 logo-template.png 是 96×96，
