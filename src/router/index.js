@@ -151,6 +151,17 @@ const routes = [
                 }
             },
             // =========================
+            // Nordcurrent 商品中心
+            // =========================
+            {
+                path: 'nordcurrent-goods',
+                name: 'NordcurrentGoods',
+                component: () => import('@/views/NordcurrentGoods.vue'),
+                meta: {
+                    title: 'Nordcurrent 商品中心'
+                }
+            },
+            // =========================
             // 抖音钻石母版管理
             // =========================
             {

@@ -141,12 +141,26 @@
         </el-icon>
       </div>
 
-      <!-- 抖音钻石母版：与网易实时商品中心同级 -->
-      <div class="summary-card summary-card-link douyin-master-card" @click="openDouyinMaster">
+      <!-- 抖音钻石母版：入口暂时隐藏，路由保留；恢复时把 showDouyinMaster 改回 true 即可 -->
+      <div v-if="showDouyinMaster" class="summary-card summary-card-link douyin-master-card" @click="openDouyinMaster">
         <div class="summary-icon douyin"><UserFilled/></div>
         <div class="summary-info">
           <div class="summary-label">抖音钻石母版</div>
           <div class="summary-desc">管理登录母版、有效期及使用次数</div>
+        </div>
+        <el-icon class="summary-arrow"><ArrowRight /></el-icon>
+      </div>
+
+      <!-- Nordcurrent 商品中心：与网易实时商品中心同级 -->
+      <div class="summary-card summary-card-link nordcurrent-goods-card" @click="openNordcurrent">
+        <div class="summary-icon amber">
+          <el-icon>
+            <Shop />
+          </el-icon>
+        </div>
+        <div class="summary-info">
+          <div class="summary-label">Nordcurrent 商品中心</div>
+          <div class="summary-desc">查看商品折扣、库存与商品 ID</div>
         </div>
         <el-icon class="summary-arrow"><ArrowRight /></el-icon>
       </div>
@@ -179,6 +193,23 @@
               </el-icon>
             </template>
           </el-input>
+          <!-- 卡片 / 表格切换：与「网易实时商品中心」保持一致，默认卡片 -->
+          <el-button-group class="platform-view-switch">
+            <el-button
+                size="small"
+                :type="platformView === 'card' ? 'primary' : ''"
+                @click="platformView = 'card'"
+            >
+              卡片
+            </el-button>
+            <el-button
+                size="small"
+                :type="platformView === 'table' ? 'primary' : ''"
+                @click="platformView = 'table'"
+            >
+              表格
+            </el-button>
+          </el-button-group>
           <span class="platform-count">{{ platformLoading ? '加载中…' : `${platformTotal} 个平台` }}</span>
         </div>
       </div>
@@ -226,7 +257,7 @@
            平台卡片（加载中占位骨架）
            ========================= -->
       <div
-          v-else-if="platformLoading && platforms.length === 0"
+          v-else-if="platformView === 'card' && platformLoading && platforms.length === 0"
           class="platform-grid platform-grid-skeleton"
       >
         <div
@@ -258,7 +289,7 @@
       <!-- =========================
            平台卡片
            ========================= -->
-      <div v-else class="platform-grid">
+      <div v-else-if="platformView === 'card'" class="platform-grid">
         <div
             v-for="platform in platforms"
             :key="platform.id"
@@ -410,6 +441,76 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- =========================
+           平台表格（卡片 / 表格切换后的表格视图）
+           ========================= -->
+      <div v-else class="platform-table-wrap" v-loading="platformLoading">
+        <el-table
+            :data="platforms"
+            row-key="id"
+            border
+            stripe
+            class="platform-table"
+        >
+          <el-table-column label="平台" width="260" show-overflow-tooltip>
+            <template #default="{ row }">
+              <div class="platform-table-name">
+                <div
+                    class="platform-icon platform-table-icon"
+                    :class="[
+                      `platform-icon-${row.color || 'blue'}`,
+                      { 'platform-icon-compact': (row.icon || row.name?.slice(0, 1) || 'P').length > 2 }
+                    ]"
+                >
+                  {{ row.icon || row.name?.slice(0, 1) || 'P' }}
+                </div>
+                <div class="platform-table-name-copy">
+                  <strong :title="row.name">{{ row.name }}</strong>
+                  <span>{{ row.description || '暂无平台描述' }}</span>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="平台 ID" width="90">
+            <template #default="{ row }">
+              <span class="platform-table-id">{{ row.id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="84">
+            <template #default="{ row }">
+              <span class="platform-table-status" :class="{ enabled: row.enabled !== false }">
+                {{ row.enabled !== false ? '启用' : '停用' }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="配置数量" width="96" align="center">
+            <template #default="{ row }">
+              <strong>{{ getPlatformConfigCount(row) }}</strong>
+            </template>
+          </el-table-column>
+          <el-table-column label="启用配置" width="96" align="center">
+            <template #default="{ row }">
+              <strong>{{ getPlatformEnabledConfigCount(row) }}</strong>
+            </template>
+          </el-table-column>
+          <el-table-column label="商品授权" min-width="240" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="platform-table-auth">{{ getProductAuthCardStatus(row) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="240" fixed="right" align="center">
+            <template #default="{ row }">
+              <div class="platform-table-actions">
+                <el-button link type="primary" @click="openPlatform(row)">配置管理</el-button>
+                <el-button link type="primary" @click="openProductAuthorization(row)">商品授权</el-button>
+                <el-button link @click="editPlatform(row)">编辑</el-button>
+                <el-button link type="danger" @click="deletePlatform(row)">删除</el-button>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
       </div>
     </section>
 
@@ -864,6 +965,7 @@ import {
   Tools,
   Goods,
   UserFilled,
+  Shop,
   Collection
 } from '@element-plus/icons-vue'
 
@@ -993,6 +1095,29 @@ const PRODUCT_AUTH_DOMAINS = {
   dhxy_m: ['163.com', 'ds.163.com', 'pay.163.com'],
 }
 
+// 充值平台「卡片 / 表格」视图的本地缓存键：刷新页面或重启客户端后仍保持上次选择
+const STORAGE_PLATFORM_VIEW = 'param_platform_view'
+
+// 读取上次选择的视图；只接受 card / table，非法值或读取失败一律回退到卡片（默认）
+function readPlatformViewPreference() {
+  try {
+    const saved = localStorage.getItem(STORAGE_PLATFORM_VIEW)
+    return saved === 'table' ? 'table' : 'card'
+  } catch (error) {
+    console.warn('读取充值平台视图设置失败:', error)
+    return 'card'
+  }
+}
+
+// 写入视图选择；localStorage 不可用时只忽略，不影响页面正常切换
+function savePlatformViewPreference(view) {
+  try {
+    localStorage.setItem(STORAGE_PLATFORM_VIEW, view === 'table' ? 'table' : 'card')
+  } catch (error) {
+    console.warn('保存充值平台视图设置失败:', error)
+  }
+}
+
 
 export default {
 
@@ -1000,6 +1125,7 @@ export default {
 
   components: {
     UserFilled,
+    Shop,
     Tools,
     Goods,
     Plus,
@@ -1017,6 +1143,9 @@ export default {
   data() {
 
     return {
+      // 功能入口开关：抖音钻石母版入口暂时隐藏（路由保留，地址仍可直接访问）
+      showDouyinMaster: false,
+
       // ==================================================
       // 平台
       // ==================================================
@@ -1026,6 +1155,8 @@ export default {
       platformKeyword: '',
       platformTotal: 0,
       platformLoading: false,
+      // 充值平台展示方式：card 卡片（默认）/ table 表格，仅影响展示，不影响数据与交互；初值取本地缓存
+      platformView: readPlatformViewPreference(),
       searchTimer: null,
       requestSeq: 0,
 
@@ -1089,6 +1220,13 @@ export default {
       productCookieData: null,
       productCookieSearch: '',
     }
+  },
+
+  watch: {
+    // 卡片 / 表格切换后写入本地缓存，下次进页面自动恢复上次视图
+    platformView(value) {
+      savePlatformViewPreference(value)
+    },
   },
 
 
@@ -1353,6 +1491,11 @@ export default {
     // 打开抖音钻石母版管理
     openDouyinMaster() {
       this.$router.push({ name: 'DouyinMaster' })
+    },
+
+    // 打开 Nordcurrent 商品中心
+    openNordcurrent() {
+      this.$router.push({ name: 'NordcurrentGoods' })
     },
 
     handleKeywordInput() {
@@ -1925,6 +2068,12 @@ export default {
 .douyin-master-card:hover { border-color: #83d8c7; box-shadow: 0 12px 32px rgba(15,118,110,.10); }
 .douyin-master-card:hover .summary-arrow { color: #0f766e; }
 
+/* Nordcurrent 商品中心入口：浅色走琥珀、暗黑走金色，与网易商品入口同一视觉层级 */
+.summary-icon.amber { color: #e99b35; background: #fff7e9; }
+.nordcurrent-goods-card { border-color: var(--app-accent-border); background: linear-gradient(110deg,var(--app-bg-elevated),var(--app-accent-soft)); }
+.nordcurrent-goods-card:hover { border-color: var(--app-accent); box-shadow: 0 12px 32px rgba(154,107,10,.12); }
+.nordcurrent-goods-card:hover .summary-arrow { color: var(--app-accent-strong); }
+
 .summary-label {
   margin-bottom: 5px;
   font-size: 12px;
@@ -2033,6 +2182,127 @@ export default {
   grid-template-columns:
       repeat(5, minmax(0, 1fr));
   gap: 18px;
+}
+
+/* =========================================================
+   卡片 / 表格切换
+   ========================================================= */
+
+.platform-view-switch :deep(.el-button) {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* =========================================================
+   Platform Table（表格视图）
+   ========================================================= */
+
+.platform-table-wrap {
+  overflow: hidden;
+  padding: 8px 10px 10px;
+  background: var(--app-bg-elevated);
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(20, 30, 50, .20);
+}
+
+.platform-table {
+  width: 100%;
+  /* 行底色与固定列底色统一为 --app-bg-elevated：
+     Element Plus 深色主题的行底色默认取 --el-bg-color(#141414)，
+     而固定列被全局规则强制刷成 --app-bg-elevated(#1e1f23)，
+     两者不同会让右侧固定列看起来是一条更亮的色带。 */
+  --el-table-tr-bg-color: var(--app-bg-elevated);
+}
+
+.platform-table-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.platform-table-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.platform-table-name-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.platform-table-name-copy strong {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-table-name-copy span {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--app-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-table-id {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.platform-table-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.platform-table-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-text-muted);
+}
+
+.platform-table-status.enabled {
+  color: var(--app-accent);
+}
+
+.platform-table-status.enabled::before {
+  background: var(--app-accent);
+}
+
+.platform-table-auth {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.platform-table-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 操作列里是 4 个 link 按钮，压掉默认外边距和内边距，避免在 240px 内被裁 */
+.platform-table-actions :deep(.el-button) {
+  margin-left: 0;
+  padding: 0 6px;
+  font-size: 12px;
 }
 
 /* =========================================================
@@ -3221,7 +3491,8 @@ html.dark .skeleton-block {
 <!-- 深色主题覆盖（非 scoped）：工具入口卡去掉浅色渐变、统一深灰底，图标改半透明彩色；浅色模式保持原样 -->
 <style>
 html.dark .netease-goods-card,
-html.dark .douyin-master-card {
+html.dark .douyin-master-card,
+html.dark .nordcurrent-goods-card {
   background: var(--app-bg-elevated) !important;
   border-color: var(--app-border) !important;
 }
@@ -3230,6 +3501,7 @@ html.dark .summary-icon.blue { background: var(--app-accent-soft) !important; co
 html.dark .summary-icon.green { background: rgba(34, 160, 107, 0.16) !important; color: #34d399; }
 html.dark .summary-icon.orange { background: rgba(233, 155, 53, 0.16) !important; color: #fbbf24; }
 html.dark .summary-icon.purple { background: rgba(139, 92, 246, 0.16) !important; color: #a78bfa; }
+html.dark .summary-icon.amber { background: rgba(233, 155, 53, 0.16) !important; color: #fbbf24; }
 html.dark .summary-icon.douyin { background: rgba(15, 118, 110, 0.16) !important; color: #2dd4bf; }
 
 html.dark .platform-icon-orange { background: rgba(233, 154, 37, 0.14); }

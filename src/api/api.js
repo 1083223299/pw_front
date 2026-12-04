@@ -394,6 +394,11 @@ export async function androidDeviceBindAlipay(payload) {
     return requestData('post', '/v1/android_device/bind_alipay', payload, '绑定设备支付宝报错')
 }
 
+// 主动向安卓设备拉取支付宝余额（H5 手动刷新）
+export async function refreshAndroidDeviceBalance(payload) {
+    return requestData('post', '/v1/android_device/refresh_balance', payload, '刷新设备余额报错')
+}
+
 // 余额预警阈值：get / set 均为空 body 或仅 threshold，租户由登录 Token 推断
 export async function getAlipayBalanceThreshold() {
     return requestData('post', '/v1/alipay_balance_threshold/get', {}, '获取余额预警阈值报错')

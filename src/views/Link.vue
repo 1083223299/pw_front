@@ -241,7 +241,7 @@
             <el-table-column label="所在分组" min-width="115"><template #default="{ row }"><span class="group-badge" :class="{ ungrouped: !row.group }">{{ row.group || '未分组' }}</span></template></el-table-column>
             <el-table-column label="在线状态" min-width="95"><template #default="{ row }"><span class="device-status" :class="row.online ? 'online' : 'offline'"><span class="status-dot"></span>{{ row.online ? '在线' : '离线' }}</span></template></el-table-column>
             <el-table-column label="最近绑定" min-width="160"><template #default="{ row }">{{ formatBoundAt(row.boundAt) }}</template></el-table-column>
-            <el-table-column label="操作" min-width="175" fixed="right" align="center"><template #default="{ row }"><div class="config-actions"><el-button size="small" type="primary" plain :disabled="!row.deviceId || !configTenantId" @click="openBindDialog(row)">绑定支付宝</el-button><el-button size="small" type="warning" plain :disabled="!row.deviceId || !configTenantId" @click="openDeviceAssignDialog(row)">设组</el-button></div></template></el-table-column>
+            <el-table-column label="操作" min-width="260" fixed="right" align="center"><template #default="{ row }"><div class="config-actions"><el-button size="small" type="success" plain :icon="Wallet" :loading="balanceRefreshingId === row.deviceId" :disabled="!row.deviceId || !configTenantId || !row.online || !row.alipayAccount" :title="balanceRefreshHint(row)" @click="refreshDeviceBalance(row)">查余额</el-button><el-button size="small" type="primary" plain :disabled="!row.deviceId || !configTenantId" @click="openBindDialog(row)">绑定支付宝</el-button><el-button size="small" type="warning" plain :disabled="!row.deviceId || !configTenantId" @click="openDeviceAssignDialog(row)">设组</el-button></div></template></el-table-column>
           </el-table>
           <div class="config-footnote">设备列表包含离线设备；分组按设备号，派单按设备当前绑定的支付宝取支付密码，未绑定或未设密会导致支付失败。后绑覆盖、换绑不影响已有分组。</div>
         </el-tab-pane>
@@ -320,9 +320,9 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Link, Monitor, Iphone, User, UserFilled, Grid, Refresh, Search, CircleCheck, DataAnalysis, FullScreen, Aim, Plus, Check, Loading, InfoFilled, CopyDocument, Tools, Key } from '@element-plus/icons-vue'
+import { Connection, Link, Monitor, Iphone, User, UserFilled, Grid, Refresh, Search, CircleCheck, DataAnalysis, FullScreen, Aim, Plus, Check, Loading, InfoFilled, CopyDocument, Tools, Key, Wallet } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, getAlipayBalanceThreshold, setAlipayBalanceThreshold, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
+import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, refreshAndroidDeviceBalance, getAlipayBalanceThreshold, setAlipayBalanceThreshold, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
 
 const workers = ref([])
 const scheduleConfigs = ref({})
@@ -374,6 +374,7 @@ const alipayLoading = ref(false)
 const alipayKeyword = ref('')
 const androidDevices = ref([])
 const deviceLoading = ref(false)
+const balanceRefreshingId = ref('')
 const deviceKeyword = ref('')
 const deviceGroupFilter = ref('')
 const deviceOnlineFilter = ref('')
@@ -980,6 +981,47 @@ function formatBoundAt(value) {
     return new Date(ms).toLocaleString('zh-CN', { hour12: false })
   }
   return String(value)
+}
+
+// 查余额按钮的禁用提示：按设备状态给出不可用的原因
+function balanceRefreshHint(row) {
+  if (!row?.deviceId || !configTenantId.value) return '请先选择租户'
+  if (!row.online) return '设备不在线，无法拉取余额'
+  if (!row.alipayAccount) return '设备未绑定支付宝'
+  return '主动向安卓拉取支付宝余额'
+}
+
+// 按当前租户阈值判断余额是否低于预警线；阈值未启用或未知时返回 false
+function isBelowBalanceThreshold(balance) {
+  if (!balanceEnabled.value) return false
+  if (balanceThreshold.value === null || balanceThreshold.value === undefined) return false
+  return Number.isFinite(balance) && balance < balanceThreshold.value
+}
+
+async function refreshDeviceBalance(row) {
+  if (!row?.deviceId || !configTenantId.value) return ElMessage.warning('请先选择租户')
+  if (!row.online) return ElMessage.warning('设备不在线，无法拉取余额')
+  if (!row.alipayAccount) return ElMessage.warning('设备未绑定支付宝，无法拉取余额')
+
+  balanceRefreshingId.value = row.deviceId
+  try {
+    const res = await refreshAndroidDeviceBalance({ tenantId: configTenantId.value, deviceId: row.deviceId })
+    // 成功 data：deviceId / balance / balanceText / balanceUpdatedAt；
+    // 刷新接口不返回 belowThreshold，前端按当前阈值重算，避免「低于阈值」标签与最新余额脱节。
+    const balance = (res?.balance === null || res?.balance === undefined || res?.balance === '')
+      ? null
+      : Number(res.balance)
+    row.balance = Number.isFinite(balance) ? balance : null
+    row.balanceText = String(res?.balanceText || (row.balance === null ? '暂未获取' : String(row.balance)))
+    row.balanceUpdatedAt = res?.balanceUpdatedAt || ''
+    row.belowThreshold = isBelowBalanceThreshold(row.balance)
+    ElMessage.success('余额已更新')
+  } catch (error) {
+    console.error('刷新设备余额失败:', error)
+    ElMessage.error(error?.message || '刷新设备余额失败')
+  } finally {
+    balanceRefreshingId.value = ''
+  }
 }
 
 function openPasswordDialog(row) {
