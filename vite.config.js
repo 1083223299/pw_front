@@ -20,7 +20,7 @@ module.exports = defineConfig({
     port: 3000,
     host: true,
     proxy: {
-      // 测试环境后端主机：http://47.95.21.64
+      // 测试环境后端主机：http://8.149.130.75:18080
       // 本地开发时由 vite 代理转发，避免浏览器跨域；接口前缀保持不变
       '/pws': {
         target: apiTarget,  // 充值管理端 pwServiceCmd（原本地 localhost:8097）

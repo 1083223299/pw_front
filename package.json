@@ -1,6 +1,6 @@
 {
   "name": "exchange-project",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "充值中心桌面端",
   "main": "main.js",
   "scripts": {
