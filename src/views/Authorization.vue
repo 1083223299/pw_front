@@ -14,7 +14,7 @@
 
     <div class="security-note">
       <el-icon><InfoFilled /></el-icon>
-      <span>淘宝登录在新窗口中由人工完成。读取后可查看或复制凭证；需要时再单独上传并同步到公司绑定设备组。</span>
+      <span>淘宝登录在新窗口中由人工完成。读取后可查看或复制凭证；需要时再单独上传淘宝 CK，下单时由服务端直接读取。</span>
     </div>
 
     <section class="workflow-steps" aria-label="授权流程">
@@ -24,7 +24,7 @@
       <i />
       <div><b>3</b><span>读取凭证</span><small>查看或复制登录 Cookie</small></div>
       <i />
-      <div><b>4</b><span>同步设备</span><small>可选上传绑定组全部设备</small></div>
+      <div><b>4</b><span>上报 CK</span><small>可选上传，服务端下单读取</small></div>
     </section>
 
     <section class="summary-grid">
@@ -98,11 +98,30 @@
             <span v-else class="muted">先绑定设备组</span>
           </template>
         </el-table-column>
-        <el-table-column label="淘宝凭证" min-width="175">
+        <el-table-column label="淘宝凭证" min-width="215">
           <template #default="{ row }">
-            <div v-if="row.authProfile" class="credential-status">
-              <el-tag :type="row.authProfile.syncStatus === 'synced' ? 'success' : 'warning'" size="small">
-                {{ row.authProfile.syncStatus === 'synced' ? '已同步设备' : '已读取未同步' }}
+            <!-- 本地已确认退出登录时优先：服务端不会因本地退出而自动删 CK，此时不能显示「可用」 -->
+            <el-tooltip v-if="localLoggedOut(row.authProfile)" :content="loggedOutDetail(row)" placement="top">
+              <div class="credential-status">
+                <el-tag type="warning" effect="plain" size="small">本地已退出登录</el-tag>
+                <span class="ck-account-name">{{ ckAccountLabel(row) || '待重新登录' }}</span>
+              </div>
+            </el-tooltip>
+            <div v-else-if="row.ckAccountsError" class="credential-status">
+              <el-tag type="warning" effect="plain" size="small">服务端状态查询失败</el-tag>
+              <span>请点击刷新重试</span>
+            </div>
+            <el-tooltip v-else-if="row.ckAccounts?.length" :content="ckAccountDetail(row)" placement="top">
+              <div class="credential-status">
+                <el-tag :type="ckAccountState(row).type" effect="plain" size="small">
+                  {{ ckAccountState(row).text }}
+                </el-tag>
+                <span class="ck-account-name">{{ ckAccountLabel(row) }}</span>
+              </div>
+            </el-tooltip>
+            <div v-else-if="row.authProfile" class="credential-status">
+              <el-tag :type="localCkUploaded(row.authProfile) ? 'success' : 'warning'" size="small">
+                {{ localCkUploaded(row.authProfile) ? '已上报 CK' : '已读取未上报' }}
               </el-tag>
               <span>{{ row.authProfile.cookieCount }} 条 · {{ formatDate(row.authProfile.extractedAt) }}</span>
             </div>
@@ -141,15 +160,15 @@
         <el-table-column label="公司同步" min-width="165" show-overflow-tooltip>
           <template #default="{ row }">{{ formatDate(row.syncedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" min-width="430" fixed="right" align="center">
+        <el-table-column label="操作" min-width="400" fixed="right" align="center">
           <template #default="{ row }">
             <div class="row-actions">
-              <el-button size="small" type="primary" plain @click="openGroupDialog(row)">分组</el-button>
+              <el-button size="small" type="primary" plain @click="openGroupDialog(row)">绑组</el-button>
               <el-button
                 size="small"
                 type="warning"
                 plain
-                title="打开已有淘宝会话；未登录时进入登录页"
+                title="打开淘宝首页；未登录时可在页面中登录"
                 :loading="openingLogin && selectedCompany?.companyId === row.companyId"
                 :disabled="openingLogin && selectedCompany?.companyId !== row.companyId"
                 @click="openCompanyWindow(row)"
@@ -157,9 +176,16 @@
                 打开会话
               </el-button>
               <el-button size="small" plain @click="openLoginDialog(row)">配置链接</el-button>
-              <el-button size="small" plain :disabled="!row.windowStatus?.opened" @click="refreshCompany(row)">刷新提取</el-button>
+              <el-button
+                size="small"
+                plain
+                :loading="isCompanyRefreshing(row)"
+                :disabled="!row.windowStatus?.opened"
+                @click="refreshCompany(row)"
+              >
+                刷新提取
+              </el-button>
               <el-button size="small" :disabled="!row.authProfile" @click="showCompanyCookie(row)">查看 Cookie</el-button>
-              <el-button size="small" text :disabled="!row.windowStatus?.opened" @click="hideCompanyWindow(row)">隐藏后台</el-button>
             </div>
           </template>
         </el-table-column>
@@ -302,23 +328,23 @@
         <el-tag v-else type="warning" effect="plain" size="small">尚未绑定设备组</el-tag>
       </div>
       <div class="login-link-field">
-        <label for="taobao-login-url">淘宝登录链接</label>
+        <label for="taobao-login-url">会话地址</label>
         <el-input
           id="taobao-login-url"
           v-model="urlDraft"
-          placeholder="粘贴淘宝登录地址（HTTPS）"
+          placeholder="请输入 HTTPS 地址"
           clearable
           @keyup.enter="saveLoginUrl"
         />
-        <span class="field-help">支持任意 HTTPS 登录地址（淘宝、天猫、支付宝等均可）；链接保存在当前电脑。</span>
+        <span class="field-help">默认打开淘宝首页；可配置其他 HTTPS 地址，链接保存在当前电脑。</span>
       </div>
       <div class="login-safety">
         <el-icon><Lock /></el-icon>
-        <span>请在打开的淘宝页面中自行登录。登录完成后可直接查看、复制凭证；上传并同步设备不会作为使用其他功能的前置条件。</span>
+        <span>请在打开的淘宝页面中自行登录。登录完成后可直接查看、复制凭证；上传淘宝 CK 不会作为使用其他功能的前置条件。</span>
       </div>
       <div class="authorization-targets">
         <div><span>目标设备组</span><strong>{{ selectedCompany?.group || '未绑定' }}</strong></div>
-        <div><span>同步范围</span><strong>{{ selectedCompany?.group ? `${countDevices(selectedCompany.group)} 台设备` : '先绑定设备组' }}</strong></div>
+        <div><span>组内设备</span><strong>{{ selectedCompany?.group ? `${countDevices(selectedCompany.group)} 台设备` : '先绑定设备组' }}</strong></div>
       </div>
       <template #footer>
         <el-button @click="loginDialogVisible = false">关闭</el-button>
@@ -345,12 +371,14 @@ import { useAuthStore } from '@/stores/auth'
 import {
   androidDeviceList,
   androidGroupList,
+  taobaoAuthorizationList,
   upstreamCompanyBindGroup,
   upstreamCompanyList,
   upstreamCompanySync,
 } from '@/api/api.js'
 
 const TAOBAO_URL_KEY = 'authorization_taobao_login_url'
+const TAOBAO_HOME_URL = 'https://www.taobao.com/'
 const authStore = useAuthStore()
 const tenantId = String(authStore.tenantId || '')
 const companies = ref([])
@@ -360,6 +388,11 @@ const keyword = ref('')
 const loading = ref(false)
 const syncing = ref(false)
 const openingLogin = ref(false)
+// 正在「刷新提取」的公司编号集合：按行独立 loading，互不影响
+const refreshingCompanyIds = ref([])
+function isCompanyRefreshing(company) {
+  return refreshingCompanyIds.value.includes(String(company?.companyId || ''))
+}
 const groupDialogVisible = ref(false)
 const editingCompany = ref(null)
 const editingGroup = ref('')
@@ -425,10 +458,10 @@ function isTaobaoUrl(value) {
 function readSavedUrl() {
   try {
     const value = localStorage.getItem(TAOBAO_URL_KEY)
-    return isTaobaoUrl(value) ? value : ''
+    return isTaobaoUrl(value) ? value : TAOBAO_HOME_URL
   } catch (error) {
     console.warn('读取淘宝登录链接失败:', error)
-    return ''
+    return TAOBAO_HOME_URL
   }
 }
 
@@ -488,21 +521,50 @@ async function openCompanyWindow(company) {
     pollMinutes: readCompanyPoll(company.companyId),
   })
   await refreshCompanyWindowStatuses()
+  // 打开会话后自动刷新一次 CK：等页面加载稳定再静默读取并上报，
+  // 保证服务端存的是最新 Cookie；未登录时读取流程内部会拦截，不会误报
+  setTimeout(() => {
+    silentRefreshCompany(company)
+  }, 3000)
 }
 
-async function refreshCompany(company) {
+// 静默刷新：不弹错误、不打断当前操作，只把结果写回列表状态
+async function silentRefreshCompany(company) {
   try {
-    if (!window.authorizationBrowser?.refreshCompanyCredentials) {
-      throw new Error('当前环境不支持授权窗口操作')
-    }
-    await window.authorizationBrowser.refreshCompanyCredentials({
+    await window.authorizationBrowser?.refreshCompanyCredentials?.({
       provider: 'taobao',
       tenantId,
       targetId: company.companyId,
     })
+    await refreshCompanyCkAccounts()
+  } catch (error) {
+    console.warn(`打开会话后自动刷新公司 ${company.companyId} CK 失败:`, error)
+  }
+}
+
+async function refreshCompany(company) {
+  const companyKey = String(company?.companyId || '')
+  // 正在刷新的行不再响应重复点击，loading 会一直持续到读取+上报+状态回拉全部结束
+  if (!companyKey || isCompanyRefreshing(company)) return
+  if (!window.authorizationBrowser?.refreshCompanyCredentials) {
+    ElMessage.error('当前环境不支持授权窗口操作')
+    return
+  }
+  refreshingCompanyIds.value = [...refreshingCompanyIds.value, companyKey]
+  try {
+    const result = await window.authorizationBrowser.refreshCompanyCredentials({
+      provider: 'taobao',
+      tenantId,
+      targetId: company.companyId,
+    })
+    if (result?.uploaded !== true) throw new Error('未确认 CK 上报结果，请重启桌面端后重试')
+    await refreshCompanyCkAccounts()
     await refreshCompanyWindowStatuses()
+    ElMessage.success('Cookie 已重新读取并上报 CK')
   } catch (error) {
     ElMessage.error(error?.message || '登录窗口未打开，请先唤起登录')
+  } finally {
+    refreshingCompanyIds.value = refreshingCompanyIds.value.filter(id => id !== companyKey)
   }
 }
 
@@ -547,22 +609,6 @@ function clearCredentialDialog() {
   credentialCookieSearch.value = ''
 }
 
-async function hideCompanyWindow(company) {
-  try {
-    if (!window.authorizationBrowser?.hideCompanyWindow) {
-      throw new Error('当前环境不支持授权窗口操作')
-    }
-    await window.authorizationBrowser.hideCompanyWindow({
-      provider: 'taobao',
-      tenantId,
-      targetId: company.companyId,
-    })
-    await refreshCompanyWindowStatuses()
-  } catch (error) {
-    ElMessage.error(error?.message || '隐藏登录窗口失败')
-  }
-}
-
 async function refreshCompanyWindowStatuses() {
   const getStatus = window.authorizationBrowser?.getCompanyWindowStatus
   if (!getStatus) return
@@ -577,6 +623,74 @@ async function refreshCompanyWindowStatuses() {
       console.error(`读取公司 ${company.companyId} 授权窗口状态失败:`, error)
     }
   }))
+}
+
+// 拉取各公司已上报的淘宝账号 CK 状态：一账号一条（主键 租户+公司+淘宝用户ID），重报覆盖
+async function refreshCompanyCkAccounts() {
+  if (!companies.value.length) return
+  await Promise.all(companies.value.map(async company => {
+    try {
+      const result = await taobaoAuthorizationList({ companyId: company.companyId })
+      const list = Array.isArray(result?.list) ? result.list : (Array.isArray(result) ? result : [])
+      company.ckAccounts = list.map(item => ({
+        taobaoUserId: String(item.taobaoUserId || ''),
+        taobaoNick: String(item.taobaoNick || ''),
+        status: Number(item.status ?? 0),
+        hasCk: typeof item.hasCk === 'boolean' ? item.hasCk : null,
+        updateTime: item.updateTime || '',
+      }))
+      company.ckAccountsError = false
+    } catch (error) {
+      console.error(`读取公司 ${company.companyId} 淘宝账号状态失败:`, error)
+      company.ckAccountsError = true
+    }
+  }))
+}
+
+// 公司行展示的淘宝账号摘要：优先昵称，多账号时带数量
+function ckAccountLabel(company) {
+  const accounts = company.ckAccounts || []
+  if (!accounts.length) return ''
+  const first = accounts[0]
+  const name = first.taobaoNick || first.taobaoUserId || '未知账号'
+  return accounts.length > 1 ? `${name} 等 ${accounts.length} 个账号` : name
+}
+
+function ckAccountState(company) {
+  const accounts = company.ckAccounts || []
+  if (accounts.some(account => account.hasCk === true)) return { type: 'success', text: '已保存 CK' }
+  if (accounts.some(account => account.hasCk === null)) return { type: 'warning', text: 'CK 状态未知' }
+  return { type: 'info', text: '未保存 CK' }
+}
+
+// 本地读取记录是否已上报过 CK；'synced' 为旧版同步流程的历史值，一并视为已上报
+function localCkUploaded(profile) {
+  return profile?.syncStatus === 'uploaded' || profile?.syncStatus === 'synced'
+}
+
+// 本地是否已确认淘宝登录失效（读取时探测到未登录并清理过残留 Cookie）
+function localLoggedOut(profile) {
+  return profile?.syncStatus === 'logged_out'
+}
+
+// 本地退出后，服务端仍保留旧 CK，这里说明差异，避免误判成还能下单
+function loggedOutDetail(company) {
+  const lines = ['本机淘宝登录已失效，请重新登录后再上报 CK']
+  const accounts = company.ckAccounts || []
+  if (accounts.length) {
+    lines.push(`服务端仍保留：${accounts.map(item => item.taobaoNick || item.taobaoUserId || '未知账号').join('、')}`)
+  }
+  lines.push('服务端不会因本地退出自动删除，需要后端提供删除接口才能真正作废')
+  return lines.join('\n')
+}
+
+// 悬停展示每个账号的可用状态与上报时间
+function ckAccountDetail(company) {
+  return (company.ckAccounts || []).map(account => {
+    const name = account.taobaoNick || account.taobaoUserId || '未知账号'
+    const state = account.hasCk === true ? '已保存 CK（有效性未验证）' : account.hasCk === false ? '未保存 CK' : 'CK 状态未知'
+    return `${name} · ${state}${account.updateTime ? ` · ${formatDate(account.updateTime)}` : ''}`
+  }).join('\n')
 }
 
 async function loadData() {
@@ -598,8 +712,14 @@ async function loadData() {
         authProfile: readCompanyProfile(String(item.companyId || item.id || '')),
         pollMinutes: readCompanyPoll(String(item.companyId || item.id || '')),
         windowStatus: { opened: false, visible: false },
+        // 服务端已上报的淘宝账号（CK 状态），一账号一条，重报覆盖
+        ckAccounts: [],
+        ckAccountsError: false,
       }
     })
+
+    // 先补服务端淘宝账号状态，再拉设备数据，避免公司行长时间空着
+    await refreshCompanyCkAccounts()
 
     if (!tenantId) {
       devices.value = []
@@ -827,7 +947,7 @@ onUnmounted(() => {
 .row-actions {
   flex-wrap: wrap;
   justify-content: center;
-  min-width: 340px;
+  min-width: 390px;
   gap: 4px;
   row-gap: 6px;
   line-height: 1;
@@ -1063,6 +1183,14 @@ onUnmounted(() => {
 .credential-status span {
   color: var(--app-text-secondary);
   font-size: 10px;
+}
+
+/* 淘宝账号名可能较长，单行省略，完整信息走 tooltip */
+.credential-status .ck-account-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .credential-dialog-toolbar {

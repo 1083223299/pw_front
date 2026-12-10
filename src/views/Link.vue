@@ -191,10 +191,11 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="configDrawerVisible" title="支付宝与设备管理" size="860px" direction="rtl" append-to-body class="config-drawer">
+    <el-drawer v-model="configDrawerVisible" title="支付宝与设备管理" size="1160px" direction="rtl" append-to-body class="config-drawer">
       <div class="config-tenant">
-        当前租户：<strong>{{ configTenantId || '未选择' }}</strong>
-        <span v-if="!configTenantId" class="config-tenant-hint">请先在左侧选择具体租户，再进行账号与设备管理</span>
+        当前租户：<strong>{{ configQueryTenantId || '未选择' }}</strong>
+        <span v-if="!configTenantId && configQueryTenantId" class="config-tenant-hint">未在左侧选租户，这里按登录租户展示；要新增或修改请先在左侧选中该租户</span>
+        <span v-else-if="!configQueryTenantId" class="config-tenant-hint">请先在左侧选择具体租户，再进行账号与设备管理</span>
       </div>
       <div class="config-migrate-tip">
         <el-icon><InfoFilled /></el-icon>
@@ -234,14 +235,16 @@
             <el-select v-model="deviceOnlineFilter" placeholder="全部状态" clearable><el-option label="全部状态" value="" /><el-option label="在线" value="online" /><el-option label="离线" value="offline" /></el-select>
             <el-button :icon="Refresh" :loading="deviceLoading" @click="loadAndroidDevices">刷新</el-button>
           </div>
+          <!-- 设备名单列较多，抽屉加宽到 1160px 后各列可一屏放下，操作列保持右侧固定 -->
           <el-table :data="filteredAndroidDevices" max-height="520" stripe empty-text="暂无安卓设备">
-            <el-table-column label="设备号" min-width="185"><template #default="{ row }"><div class="device-id-cell"><span class="device-id">{{ row.deviceId || '-' }}</span><el-icon v-if="row.deviceId" class="copy-icon" title="复制设备号" @click="copyText(row.deviceId)"><CopyDocument /></el-icon></div></template></el-table-column>
-            <el-table-column label="当前支付宝" min-width="155"><template #default="{ row }"><span v-if="row.alipayAccount" class="config-strong">{{ row.alipayAccount }}</span><el-tag v-else type="warning" effect="plain" size="small">未绑定</el-tag></template></el-table-column>
-            <el-table-column label="余额" min-width="165"><template #default="{ row }"><div class="balance-cell"><span :class="{ 'balance-low': row.belowThreshold, 'balance-unknown': !row.balanceText || row.balanceText === '暂未获取' }">{{ row.balanceText || '暂未获取' }}</span><el-tag v-if="row.belowThreshold" type="danger" effect="plain" size="small">低于阈值</el-tag></div><div v-if="row.balanceUpdatedAt" class="balance-time">{{ formatBoundAt(row.balanceUpdatedAt) }}</div></template></el-table-column>
-            <el-table-column label="所在分组" min-width="115"><template #default="{ row }"><span class="group-badge" :class="{ ungrouped: !row.group }">{{ row.group || '未分组' }}</span></template></el-table-column>
-            <el-table-column label="在线状态" min-width="95"><template #default="{ row }"><span class="device-status" :class="row.online ? 'online' : 'offline'"><span class="status-dot"></span>{{ row.online ? '在线' : '离线' }}</span></template></el-table-column>
-            <el-table-column label="最近绑定" min-width="160"><template #default="{ row }">{{ formatBoundAt(row.boundAt) }}</template></el-table-column>
-            <el-table-column label="操作" min-width="260" fixed="right" align="center"><template #default="{ row }"><div class="config-actions"><el-button size="small" type="success" plain :icon="Wallet" :loading="balanceRefreshingId === row.deviceId" :disabled="!row.deviceId || !configTenantId || !row.online || !row.alipayAccount" :title="balanceRefreshHint(row)" @click="refreshDeviceBalance(row)">查余额</el-button><el-button size="small" type="primary" plain :disabled="!row.deviceId || !configTenantId" @click="openBindDialog(row)">绑定支付宝</el-button><el-button size="small" type="warning" plain :disabled="!row.deviceId || !configTenantId" @click="openDeviceAssignDialog(row)">设组</el-button></div></template></el-table-column>
+            <el-table-column label="设备号" min-width="120"><template #default="{ row }"><div class="device-id-cell"><span class="device-id">{{ row.deviceId || '-' }}</span><el-icon v-if="row.deviceId" class="copy-icon" title="复制设备号" @click="copyText(row.deviceId)"><CopyDocument /></el-icon></div></template></el-table-column>
+            <el-table-column label="当前支付宝" min-width="130" show-overflow-tooltip><template #default="{ row }"><span v-if="row.alipayAccount" class="config-strong">{{ row.alipayAccount }}</span><el-tag v-else type="warning" effect="plain" size="small">未绑定</el-tag></template></el-table-column>
+            <el-table-column label="余额" min-width="100"><template #default="{ row }"><div class="balance-cell"><span :class="{ 'balance-low': row.belowThreshold, 'balance-unknown': !row.balanceText || row.balanceText === '暂未获取' }">{{ row.balanceText || '暂未获取' }}</span><el-tag v-if="row.belowThreshold" type="danger" effect="plain" size="small">低于阈值</el-tag></div><div v-if="row.balanceUpdatedAt" class="balance-time">{{ formatBoundAt(row.balanceUpdatedAt) }}</div></template></el-table-column>
+            <el-table-column label="所在分组" min-width="88"><template #default="{ row }"><span class="group-badge" :class="{ ungrouped: !row.group }">{{ row.group || '未分组' }}</span></template></el-table-column>
+            <el-table-column label="在线状态" min-width="78"><template #default="{ row }"><span class="device-status" :class="row.online ? 'online' : 'offline'"><span class="status-dot"></span>{{ row.online ? '在线' : '离线' }}</span></template></el-table-column>
+            <el-table-column label="支付类型" min-width="175"><template #default="{ row }"><div class="device-pay-types"><el-tag v-for="type in row.payTypes" :key="type" size="small" effect="plain">{{ payTypeLabel(type) }}</el-tag></div></template></el-table-column>
+            <el-table-column label="最近绑定" min-width="115"><template #default="{ row }">{{ formatBoundAt(row.boundAt) }}</template></el-table-column>
+            <el-table-column label="操作" width="350" fixed="right" align="center"><template #default="{ row }"><div class="config-actions"><el-button size="small" type="success" plain :icon="Wallet" :loading="balanceRefreshingId === row.deviceId" :disabled="!row.deviceId || !configTenantId || !row.online || !row.alipayAccount" :title="balanceRefreshHint(row)" @click="refreshDeviceBalance(row)">查余额</el-button><el-button size="small" plain :disabled="!row.deviceId || !configTenantId" @click="openPayTypesDialog(row)">支付类型</el-button><el-button size="small" type="primary" plain :disabled="!row.deviceId || !configTenantId" @click="openBindDialog(row)">绑定支付宝</el-button><el-button size="small" type="warning" plain :disabled="!row.deviceId || !configTenantId" @click="openDeviceAssignDialog(row)">设组</el-button></div></template></el-table-column>
           </el-table>
           <div class="config-footnote">设备列表包含离线设备；分组按设备号，派单按设备当前绑定的支付宝取支付密码，未绑定或未设密会导致支付失败。后绑覆盖、换绑不影响已有分组。</div>
         </el-tab-pane>
@@ -289,7 +292,7 @@
       <div class="config-footnote priority-footnote">一个本地组只能绑定一家上游公司，解绑后该公司的订单不再按组派单。列表为空时，请先确认上游已推送公司数据、或外部货源已配置公司列表，再点「同步公司」。</div>
     </el-drawer>
 
-    <el-dialog v-model="passwordDialogVisible" title="设置支付密码" width="430px" class="fixed-body-dialog" align-center append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="passwordDialogVisible" title="设置支付密码" width="430px" class="fixed-body-dialog" align-center append-to-body @click="onPasswordMaskClick">
       <div class="password-account">支付宝账号：<strong>{{ passwordForm.alipayAccount }}</strong></div>
       <el-input v-model="passwordForm.password" type="password" show-password placeholder="请输入支付密码明文" maxlength="32" clearable @keyup.enter="submitPassword" />
       <div class="password-hint">密码由后端加密入库，列表仅回显 ********，不会返回明文；请避免在公共环境输入。</div>
@@ -303,7 +306,7 @@
       <template #footer><el-button @click="accountDialogVisible = false">取消</el-button><el-button type="primary" :loading="accountSaving" @click="submitAccount">保存</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="bindDialogVisible" title="绑定 / 解绑支付宝" width="460px" class="fixed-body-dialog" align-center append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="bindDialogVisible" title="绑定 / 解绑支付宝" width="460px" class="fixed-body-dialog" align-center append-to-body @click="onBindMaskClick">
       <div class="password-account">设备号：<strong class="mono">{{ bindForm.deviceId || '-' }}</strong></div>
       <div class="password-account">当前绑定：<strong>{{ bindForm.currentAccount || '未绑定' }}</strong></div>
       <el-select v-model="bindForm.target" class="assign-select" filterable placeholder="选择要绑定的支付宝账号">
@@ -312,6 +315,16 @@
       </el-select>
       <div class="password-hint">绑定后设备派单将按该账号取支付密码；未设密的账号仍会导致支付失败。若账号不在列表中，请先在「支付宝账号与密码」中新增。设备在线时会同步内存中的付款账号，后绑覆盖。</div>
       <template #footer><el-button @click="bindDialogVisible = false">取消</el-button><el-button type="primary" :loading="bindSaving" @click="submitBind">保存</el-button></template>
+    </el-dialog>
+
+    <el-dialog v-model="payTypesDialogVisible" title="设置设备支付类型" width="460px" class="fixed-body-dialog" align-center append-to-body @click="onPayTypesMaskClick">
+      <div class="password-account">设备号：<strong class="mono">{{ payTypesForm.deviceId || '-' }}</strong></div>
+      <el-checkbox-group v-model="payTypesForm.payTypes" class="pay-types-options">
+        <!-- 用 value 绑定取值（label 在 Element Plus 3.0 起仅作为显示文本，当值用会丢勾选） -->
+        <el-checkbox v-for="item in PAY_TYPE_OPTIONS" :key="item.value" :value="item.value" border>{{ item.label }}</el-checkbox>
+      </el-checkbox-group>
+      <div class="password-hint">至少选择一种支付类型。派单时后端会按商品的支付类型过滤当前优先级档的候选设备，不会跨档回落。</div>
+      <template #footer><el-button @click="payTypesDialogVisible = false">取消</el-button><el-button type="primary" :loading="payTypesSaving" :disabled="!payTypesForm.payTypes.length" @click="submitPayTypes">保存</el-button></template>
     </el-dialog>
   </div>
 </template>
@@ -322,7 +335,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Link, Monitor, Iphone, User, UserFilled, Grid, Refresh, Search, CircleCheck, DataAnalysis, FullScreen, Aim, Plus, Check, Loading, InfoFilled, CopyDocument, Tools, Key, Wallet } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, refreshAndroidDeviceBalance, getAlipayBalanceThreshold, setAlipayBalanceThreshold, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
+import { getWorkerList, saveWorkerSchedule, disconnectWorkerApi, androidGroupList, androidGroupSave, androidGroupDelete, androidGroupAssign, alipayAccountList, alipayAccountSave, setAlipayAccountPassword, androidDeviceList, androidDeviceBindAlipay, refreshAndroidDeviceBalance, setAndroidDevicePayTypes, getAlipayBalanceThreshold, setAlipayBalanceThreshold, upstreamCompanyList, upstreamCompanyBindGroup, upstreamCompanySync } from '@/api/api.js'
 
 const workers = ref([])
 const scheduleConfigs = ref({})
@@ -387,6 +400,16 @@ const accountSaving = ref(false)
 const bindDialogVisible = ref(false)
 const bindForm = ref({ deviceId: '', currentAccount: '', target: '' })
 const bindSaving = ref(false)
+// 支付类型枚举与后端约定一致；旧设备未返回 payTypes 时按三种类型全部支持处理
+const PAY_TYPE_OPTIONS = [
+  { value: 'alipay', label: '支付宝' },
+  { value: 'wechat', label: '微信' },
+  { value: 'web', label: '网页' },
+]
+const DEFAULT_PAY_TYPES = PAY_TYPE_OPTIONS.map(item => item.value)
+const payTypesDialogVisible = ref(false)
+const payTypesForm = ref({ deviceId: '', payTypes: [...DEFAULT_PAY_TYPES] })
+const payTypesSaving = ref(false)
 /* 上游公司 · 绑组；接口按登录 Token 推断租户 */
 const priorityDrawerVisible = ref(false)
 const upstreamCompanies = ref([])
@@ -467,6 +490,9 @@ const filteredTenants = computed(() => {
 const currentTenantId = computed(() => String(selectedTenant.value || authStore.tenantId || workers.value[0]?.tenantId || ''))
 // 配置类写操作必须明确选中租户：全部租户视图下不做写入，避免误改登录租户/首个连接租户的数据
 const configTenantId = computed(() => selectedTenant.value === null ? '' : String(selectedTenant.value))
+// 抽屉只读展示用的租户：左侧没选时回退登录租户，避免列表空白；
+// 新增/修改仍以 configTenantId 为准，不会因为这里兜底就改到别的租户数据。
+const configQueryTenantId = computed(() => configTenantId.value || String(authStore.tenantId || '').trim())
 const filteredWorkers = computed(() => {
   let data = workers.value.filter(item => item.platform === activePlatform.value)
   if (selectedTenant.value !== null) data = data.filter(item => item.tenantId === String(selectedTenant.value))
@@ -929,10 +955,12 @@ async function unbindCompanyGroup(row) {
 }
 
 async function loadAlipayAccounts() {
-  if (!configTenantId.value) { alipayAccounts.value = []; return }
+  // 只读列表允许按登录租户兜底展示，避免左侧未选时整页空白
+  const tenantId = configQueryTenantId.value
+  if (!tenantId) { alipayAccounts.value = []; return }
   alipayLoading.value = true
   try {
-    const res = await alipayAccountList({ tenantId: configTenantId.value })
+    const res = await alipayAccountList({ tenantId })
     const list = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
     // 列表 data.threshold 与 threshold/get 一致；belowThreshold 直接采用后端判定，前端不重复计算
     alipayAccounts.value = list.map(item => ({
@@ -950,11 +978,23 @@ async function loadAlipayAccounts() {
   } finally { alipayLoading.value = false }
 }
 
+function normalizePayTypes(value) {
+  const selected = Array.isArray(value) ? value : []
+  const normalized = DEFAULT_PAY_TYPES.filter(type => selected.includes(type))
+  return normalized.length ? normalized : [...DEFAULT_PAY_TYPES]
+}
+
+function payTypeLabel(type) {
+  return PAY_TYPE_OPTIONS.find(item => item.value === type)?.label || type
+}
+
 async function loadAndroidDevices() {
-  if (!configTenantId.value) { androidDevices.value = []; return }
+  // 同上：只读列表允许按登录租户兜底，写操作仍要求明确选中租户
+  const tenantId = configQueryTenantId.value
+  if (!tenantId) { androidDevices.value = []; return }
   deviceLoading.value = true
   try {
-    const res = await androidDeviceList({ tenantId: configTenantId.value })
+    const res = await androidDeviceList({ tenantId })
     const list = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
     androidDevices.value = list.map(item => ({
       deviceId: String(item.deviceId || ''),
@@ -966,6 +1006,7 @@ async function loadAndroidDevices() {
       balanceText: String(item.balanceText || (item.balance == null ? '暂未获取' : String(item.balance))),
       balanceUpdatedAt: item.balanceUpdatedAt || '',
       belowThreshold: Boolean(item.belowThreshold),
+      payTypes: normalizePayTypes(item.payTypes),
     }))
   } catch (error) {
     console.error('获取安卓设备列表失败:', error)
@@ -1102,6 +1143,61 @@ async function submitAccount() {
     console.error('新增支付宝账号失败:', error)
     ElMessage.error(error?.message || '新增支付宝账号失败')
   } finally { accountSaving.value = false }
+}
+
+function openPayTypesDialog(row) {
+  if (!configTenantId.value) return ElMessage.warning('请先在左侧选择具体租户')
+  if (!row?.deviceId) return ElMessage.warning('该设备未上报设备号')
+  payTypesForm.value = { deviceId: row.deviceId, payTypes: normalizePayTypes(row.payTypes) }
+  payTypesDialogVisible.value = true
+}
+
+async function submitPayTypes() {
+  if (!configTenantId.value) return ElMessage.warning('请先在左侧选择具体租户')
+  if (!payTypesForm.value.deviceId) return ElMessage.warning('设备号不能为空')
+  if (!payTypesForm.value.payTypes.length) return ElMessage.warning('请至少选择一种支付类型')
+  // 提交前再过一遍枚举，避免脏值落到后端
+  const payTypes = normalizePayTypes(payTypesForm.value.payTypes)
+  if (payTypesSaving.value) return
+  payTypesSaving.value = true
+  try {
+    const res = await setAndroidDevicePayTypes({
+      tenantId: configTenantId.value,
+      deviceId: payTypesForm.value.deviceId,
+      payTypes,
+    })
+    const device = androidDevices.value.find(item => item.deviceId === payTypesForm.value.deviceId)
+    if (device) device.payTypes = normalizePayTypes(res?.payTypes || payTypes)
+    payTypesDialogVisible.value = false
+    ElMessage.success('设备支付类型已保存')
+  } catch (error) {
+    console.error('设置设备支付类型失败:', error)
+    ElMessage.error(error?.message || '设置设备支付类型失败')
+  } finally { payTypesSaving.value = false }
+}
+
+// 点遮罩关闭的兜底：Element Plus 依赖 mousedown/mouseup 同落在遮罩上，
+// 触控板轻点或拖动漂移会漏判，这里按最终点击目标再判一次（不在弹窗面板内即视为点旁边）
+function isMaskClick(event) {
+  const target = event.target
+  if (!(target instanceof Element)) return false
+  if (target.closest('.el-dialog')) return false
+  return Boolean(target.closest('.el-overlay'))
+}
+
+function onPasswordMaskClick(event) {
+  if (!passwordDialogVisible.value || passwordSaving.value) return
+  if (isMaskClick(event)) passwordDialogVisible.value = false
+}
+
+function onBindMaskClick(event) {
+  if (!bindDialogVisible.value || bindSaving.value) return
+  if (isMaskClick(event)) bindDialogVisible.value = false
+}
+
+function onPayTypesMaskClick(event) {
+  if (!payTypesDialogVisible.value || payTypesSaving.value) return
+  if (isMaskClick(event)) payTypesDialogVisible.value = false
 }
 
 function openBindDialog(row) {
@@ -1535,6 +1631,10 @@ html.dark .permission-badge.blocked {
 .password-account { margin-bottom: 12px; font-size: 12px; color: var(--app-text-secondary); }
 .password-account strong { color: var(--app-text-primary); font-weight: 600; }
 .password-hint { margin-top: 10px; font-size: 11px; line-height: 1.7; color: var(--app-text-muted); }
+.device-pay-types { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.device-pay-types .el-tag { margin: 0; }
+.pay-types-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.pay-types-options .el-checkbox { margin-right: 0; }
 /* 弹窗表单行：dialog 内容 append-to-body，样式必须放全局 style */
 .dialog-form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .dialog-form-row > span { width: 110px; flex: none; font-size: 12px; color: var(--app-text-secondary); }

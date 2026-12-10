@@ -515,6 +515,8 @@ onUnmounted(() => {
 .order-number {
   font-size: 14px;
   letter-spacing: 0.7px;
+  /* 长串单号用等宽数字：位数对齐，逐位比对/抄写时不容易串行 */
+  font-variant-numeric: tabular-nums;
 }
 
 .arrow {
@@ -636,5 +638,15 @@ onUnmounted(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* 选中文本配色：账单详情固定浅色，但全局 ::selection 用的是主题变量。
+   深色主题下全局是「近白文字 + 半透明金底」（--app-text-primary / --app-accent-soft），
+   压在本页 #f5f5f5 浅底上文字几乎看不见，拖动选择时完全读不出内容。
+   这里只给本弹窗单独指定选中配色（品牌浅橙底 + 深灰字），不影响其它页面。 */
+.bill-page::selection,
+.bill-page ::selection {
+  background: #ffd9a8;
+  color: #1f2937;
 }
 </style>

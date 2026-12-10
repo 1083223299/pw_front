@@ -1,12 +1,12 @@
 <template>
-  <DesktopTitlebar v-if="isDesktop && !isAuthorizationBrowser" />
-  <div :class="{ 'desktop-content': isDesktop }">
+  <DesktopTitlebar v-if="isDesktop && !isAuthorizationBrowser && !isGoodsBrowser" />
+  <div :class="{ 'desktop-content': isDesktop && !isGoodsBrowser }">
     <router-view />
   </div>
-  <NotifyBubbleHost />
+  <NotifyBubbleHost v-if="!isGoodsBrowser" />
   <!-- 全局回到顶部：所有页面下滚较深时出现在右下角 -->
-  <BackToTop />
-  <UpdateDialog />
+  <BackToTop v-if="!isGoodsBrowser" />
+  <UpdateDialog v-if="!isGoodsBrowser" />
 </template>
 
 <script setup>
@@ -27,6 +27,7 @@ const isDesktop = Boolean(window.windowControls);
 const route = useRoute();
 const router = useRouter();
 const isAuthorizationBrowser = computed(() => route.name === 'AuthorizationBrowser');
+const isGoodsBrowser = computed(() => route.name === 'TaobaoGoodsBrowser');
 const notify = useNotifyStore();
 const prefs = usePreferencesStore();
 const authStore = useAuthStore();

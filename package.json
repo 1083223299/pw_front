@@ -65,6 +65,7 @@
       "notifyBubblePreload.js",
       "localServer.js",
       "api-target.cjs",
+      "user-agent.cjs",
       "src/assets/**/*",
       "build/icon.png",
       "build/icon.ico",

@@ -165,6 +165,22 @@
         <el-icon class="summary-arrow"><ArrowRight /></el-icon>
       </div>
 
+      <div
+          class="summary-card summary-card-link"
+          role="button"
+          tabindex="0"
+          @click="openTaobaoGoods"
+          @keydown.enter.prevent="openTaobaoGoods"
+          @keydown.space.prevent="openTaobaoGoods"
+      >
+        <div class="summary-icon amber"><el-icon><Shop /></el-icon></div>
+        <div class="summary-info">
+          <div class="summary-label">淘宝商品中心</div>
+          <div class="summary-desc">查看商品并管理 SKU 配置</div>
+        </div>
+        <el-icon class="summary-arrow"><ArrowRight /></el-icon>
+      </div>
+
     </section>
 
 
@@ -342,7 +358,13 @@
               </div>
 
 
-              <div class="platform-code">ID: {{ platform.id }}</div>
+              <!-- 支付类型与平台 ID 同行展示，避免挤占标题行导致长平台名被截断 -->
+              <div class="platform-meta-row">
+                <span class="platform-code">ID: {{ platform.id }}</span>
+                <span class="platform-paytype" :title="`支付类型：${getPayTypeLabel(platform.payType)}`">
+                  {{ getPayTypeLabel(platform.payType) }}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -483,6 +505,11 @@
               <span class="platform-table-status" :class="{ enabled: row.enabled !== false }">
                 {{ row.enabled !== false ? '启用' : '停用' }}
               </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="支付类型" width="96" align="center">
+            <template #default="{ row }">
+              <span class="platform-paytype">{{ getPayTypeLabel(row.payType) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="配置数量" width="96" align="center">
@@ -676,7 +703,7 @@
     <el-dialog
         v-model="platformDialogVisible"
         :title="platformDialogTitle"
-        width="460px"
+        width="620px"
         destroy-on-close
         class="platform-dialog fixed-body-dialog"
         align-center
@@ -840,6 +867,20 @@
                 inactive-text="停用"
             />
           </div>
+        </el-form-item>
+
+        <!-- =========================
+             支付类型（平台单选，平台下商品共用；派单按此过滤设备）
+             ========================= -->
+        <el-form-item label="支付类型">
+          <el-radio-group v-model="platformForm.payType" class="pay-type-radio">
+            <el-radio-button
+                v-for="item in payTypeOptions"
+                :key="item.value"
+                :value="item.value"
+            >{{ item.label }}</el-radio-button>
+          </el-radio-group>
+          <div class="form-tip">该平台下所有商品共用此支付类型，派单时只在当前优先级档的候选设备里按它过滤，不会跨档回落</div>
         </el-form-item>
 
         <!-- =========================
@@ -1118,6 +1159,13 @@ function savePlatformViewPreference(view) {
   }
 }
 
+// 平台支付类型枚举，与后端约定一致：alipay 支付宝 / wechat 微信 / web 网页
+const PAY_TYPE_OPTIONS = [
+  { value: 'alipay', label: '支付宝' },
+  { value: 'wechat', label: '微信' },
+  { value: 'web', label: '网页' },
+]
+const PAY_TYPE_VALUES = PAY_TYPE_OPTIONS.map(item => item.value)
 
 export default {
 
@@ -1168,6 +1216,8 @@ export default {
       // 平台类型
       // ==================================================
       platformOptions: PLATFORM_OPTIONS,
+      // 支付类型选项（模板里用平台单选、卡片与表格回显）
+      payTypeOptions: PAY_TYPE_OPTIONS,
       // ==================================================
       // 平台弹窗
       // ==================================================
@@ -1198,6 +1248,8 @@ export default {
         icon: '',
         color: 'blue',
         enabled: true,
+        // 平台支付类型（单选）：alipay / wechat / web，平台下商品共用，旧数据默认支付宝
+        payType: 'alipay',
         // 该平台绑定的安卓设备号；通过 platform_device 接口读写
         deviceIds: [],
       },
@@ -1498,6 +1550,10 @@ export default {
       this.$router.push({ name: 'NordcurrentGoods' })
     },
 
+    openTaobaoGoods() {
+      this.$router.push({ name: 'TaobaoGoods' })
+    },
+
     handleKeywordInput() {
       if (this.searchTimer) {
         clearTimeout(this.searchTimer)
@@ -1547,6 +1603,7 @@ export default {
             rawIcon: p.sopIcon || '',
             rawColor: p.sopColor || 'blue',
             enabled: p.sopEnabled !== false,
+            payType: PAY_TYPE_VALUES.includes(p.payType) ? p.payType : 'alipay',
             createdAt: p.createdAt,
             updatedAt: p.updatedAt,
             configs: (p.configs || []).map(c => ({
@@ -1587,6 +1644,7 @@ export default {
         icon: '',
         color: 'blue',
         enabled: true,
+        payType: 'alipay',
         deviceIds: [],
       }
       this.resetPlatformDeviceState()
@@ -1627,6 +1685,12 @@ export default {
       return platform
           ? platform.name
           : code
+    },
+
+    // 平台支付类型文案：旧数据或非法值统一按支付宝兜底展示
+    getPayTypeLabel(payType) {
+      const matched = PAY_TYPE_OPTIONS.find(item => item.value === payType)
+      return matched ? matched.label : '支付宝'
     },
 
 
@@ -1713,6 +1777,8 @@ export default {
         icon: option?.icon || platform.icon || '',
         color: option?.color || platform.color || 'blue',
         enabled: platform.enabled !== false,
+        // 旧平台未配置时按支付宝兜底，与后端默认一致
+        payType: PAY_TYPE_VALUES.includes(platform.payType) ? platform.payType : 'alipay',
         deviceIds: [],
       }
       this.resetPlatformDeviceState()
@@ -1753,6 +1819,8 @@ export default {
             sopDescription: description,
             sopEnabled: this.platformForm.enabled !== false,
             sopFlag: this.platformForm.flag,
+            // 平台支付类型：空值由后端默认支付宝，这里始终带明确值
+            payType: this.platformForm.payType || 'alipay',
           })
 
           ElMessage.success('平台更新成功')
@@ -1765,6 +1833,7 @@ export default {
             sopDescription: description,
             sopEnabled: true,
             sopFlag: this.platformForm.flag,
+            payType: this.platformForm.payType || 'alipay',
           })
           platformId = res?.id ?? ''
           ElMessage.success(`「${name}」平台添加成功`)
@@ -1985,8 +2054,7 @@ export default {
 
 .summary-grid {
   display: grid;
-  grid-template-columns:
-      repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
   margin-bottom: 34px;
 }
@@ -2550,6 +2618,24 @@ html.dark .skeleton-block {
   white-space: nowrap;
 }
 
+/* 卡片元信息行：平台 ID 与支付类型同行，标题行只留名称和状态 */
+.platform-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.platform-meta-row .platform-code {
+  margin-top: 0;
+}
+
+/* 支付类型单选：三个选项等宽，避免「支付宝」比「微信/网页」宽导致视觉不齐 */
+.pay-type-radio :deep(.el-radio-button__inner) {
+  min-width: 72px;
+}
+
 .platform-status {
   display: inline-flex;
   align-items: center;
@@ -2565,6 +2651,18 @@ html.dark .skeleton-block {
 .platform-status.enabled {
   color: #22a06b;
   background: #edf9f3;
+}
+
+/* 支付类型标签：卡片头部与表格共用；仅展示平台当前支付类型 */
+.platform-paytype {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 3px 7px;
+  border-radius: 20px;
+  font-size: 10px;
+  color: var(--app-accent-strong);
+  background: var(--app-accent-soft);
 }
 
 .status-dot {

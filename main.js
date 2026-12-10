@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, screen, dialog, Notification, nativeTheme, safeStorage, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, screen, dialog, Notification, nativeTheme, safeStorage, session, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -49,6 +49,7 @@ Object.assign(console, log.functions);
 let mainWindow = null;
 const authorizationWindows = new Map();
 const authorizationWindowHosts = new Map();
+let taobaoGoodsWindow = null;
 const TAOBAO_SESSION_PARTITION_PREFIX = 'persist:taobao-auth';
 let tray = null;
 let trayNormalIcon = null;
@@ -567,7 +568,7 @@ function isMainWindowSender(event) {
   return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
 }
 
-// 判断地址是否属于淘宝官方域名，仅用于决定「已登录直达首页」这一处行为。
+// 淘宝会话默认进入首页；配置其他站点时保留原地址。
 function isTaobaoDomain(value) {
   try {
     const host = new URL(String(value || '')).hostname.toLowerCase();
@@ -621,10 +622,62 @@ function isAllowedAuthorizationNavigation(value, provider = 'taobao', allowedHos
   }
 }
 
+function openTaobaoLinkInSession(contents, host, url) {
+  if (!host || host.provider !== 'taobao') return false;
+  const parsed = new URL(url);
+  if (/(^|\.)(login|passport|oauth|auth)(\.|$)/i.test(parsed.hostname)) return false;
+  const hostContents = contents.hostWebContents;
+  if (!hostContents || hostContents.isDestroyed()) {
+    console.warn('无法在授权会话中打开链接：授权窗口已关闭');
+    return true;
+  }
+  hostContents.send('authorization-browser:navigate', url);
+  return true;
+}
+
 function getAuthorizationPartition(provider, tenantId, targetId) {
   const tenant = String(tenantId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const target = String(targetId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   return `${TAOBAO_SESSION_PARTITION_PREFIX}:${provider}:${tenant}:${target}`;
+}
+
+// 全应用统一的 User-Agent：接口请求、淘宝登录窗口、登录态探测都用这一个。
+// 1) Electron 默认 UA 带 "Electron/23.x" 标识，淘宝风控会当成非标准客户端，会话保不住；
+// 2) 统一之后所有请求头一致，不会出现「同一台设备多个 UA」被判定环境异常。
+const UNIFIED_USER_AGENT = require('./user-agent.cjs');
+
+// 给某个 session 固定 UA：
+// - setUserAgent 同时影响 navigator.userAgent 与后续请求；
+// - webRequest 再兜一层，确保接口请求头里的 User-Agent 一定是这个值。
+function applyUnifiedUserAgent(targetSession) {
+  if (!targetSession) return;
+  try {
+    targetSession.setUserAgent(UNIFIED_USER_AGENT, 'zh-CN,zh;q=0.9');
+  } catch (error) {
+    console.warn('设置会话 UA 失败:', error);
+  }
+  try {
+    targetSession.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
+      const requestHeaders = { ...details.requestHeaders };
+      // 头部键大小写不统一，先删掉所有变体再写入唯一值
+      for (const key of Object.keys(requestHeaders)) {
+        if (key.toLowerCase() === 'user-agent') delete requestHeaders[key];
+      }
+      requestHeaders['User-Agent'] = UNIFIED_USER_AGENT;
+      callback({ requestHeaders });
+    });
+  } catch (error) {
+    console.warn('注册 UA 请求头失败:', error);
+  }
+}
+
+// 给授权分区统一下发 UA 与语言，避免每次导航都换指纹
+function applyAuthorizationUserAgent(partition) {
+  try {
+    applyUnifiedUserAgent(session.fromPartition(partition));
+  } catch (error) {
+    console.warn('设置授权窗口 UA 失败:', error);
+  }
 }
 
 function mergeAuthorizationCookies(cookieLists) {
@@ -663,6 +716,133 @@ function formatAuthorizationCookieHeader(cookies) {
   return pairs.join('; ');
 }
 
+// 用当前授权会话请求「我的淘宝」做真实登录态探测：
+// Cookie（包括 unb、tracknick、_nk_）会长期残留，只有服务端是否跳登录页才能说明当前是否已登录。
+// 返回 true=已登录，false=未登录，null=网络异常等无法确认。
+function probeTaobaoLoginAlive(credentialSession, targetUrl = 'https://i.taobao.com/my_taobao.htm', depth = 0) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let request;
+    const done = (alive) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { request?.abort(); } catch (_) { /* 请求可能已结束 */ }
+      resolve(alive);
+    };
+    const timer = setTimeout(() => done(null), 3000);
+    try {
+      request = net.request({
+        method: 'GET',
+        url: targetUrl,
+        session: credentialSession,
+        redirect: 'manual',
+      });
+      request.setHeader('User-Agent', UNIFIED_USER_AGENT);
+      request.setHeader('Accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+      request.on('response', (response) => {
+        const status = response.statusCode;
+        const rawLocation = response.headers?.location;
+        const location = Array.isArray(rawLocation) ? String(rawLocation[0] || '') : String(rawLocation || '');
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          // 跳登录/通行证页即未登录；其它跳转最多跟随两次
+          if (/login|passport/i.test(location)) return done(false);
+          if (location && depth < 2) {
+            try {
+              const nextUrl = new URL(location, targetUrl).href;
+              probeTaobaoLoginAlive(credentialSession, nextUrl, depth + 1).then(done);
+            } catch (_) {
+              done(null);
+            }
+            return;
+          }
+          return done(null);
+        }
+        if (status !== 200) return done(null);
+        let body = '';
+        const judge = () => {
+          const notLogin = /密码登录|请重新登录|login\.taobao\.com\/member\/login/i.test(body);
+          done(!notLogin);
+        };
+        response.on('data', (chunk) => {
+          body += chunk.toString('utf8');
+          // 只需判断是否含登录提示，读够就结束，避免整页资源拖慢读取
+          if (body.length > 60000) judge();
+        });
+        response.on('end', judge);
+        response.on('error', () => done(null));
+      });
+      request.on('error', () => done(null));
+      request.end();
+    } catch (_) {
+      done(null);
+    }
+  });
+}
+
+// 登录态探测有明显网络开销，按授权分区缓存结果，避免每点一次读取都等一次请求：
+// 已登录缓存 60 秒；未登录只缓存 8 秒，用户登录完再点就立即重新校验。
+const TAOBAO_LOGIN_CACHE = { alive: 60 * 1000, expired: 8 * 1000 };
+const taobaoLoginStateCache = new Map();
+
+function rememberTaobaoLoginState(partition, alive) {
+  if (alive !== true && alive !== false) return;
+  taobaoLoginStateCache.set(partition, {
+    alive,
+    at: Date.now(),
+    ttl: alive ? TAOBAO_LOGIN_CACHE.alive : TAOBAO_LOGIN_CACHE.expired,
+  });
+}
+
+function getCachedTaobaoLoginState(partition) {
+  const item = taobaoLoginStateCache.get(partition);
+  if (!item) return undefined;
+  if (Date.now() - item.at >= item.ttl) {
+    taobaoLoginStateCache.delete(partition);
+    return undefined;
+  }
+  return item.alive;
+}
+
+// 读取登录态优先用缓存，命中时读取凭证是毫秒级；未命中才发起一次在线探测
+async function resolveTaobaoLoginAlive(partition, credentialSession) {
+  const cached = getCachedTaobaoLoginState(partition);
+  if (cached !== undefined) return cached;
+  const alive = await probeTaobaoLoginAlive(credentialSession);
+  rememberTaobaoLoginState(partition, alive);
+  return alive;
+}
+
+// 登录态已失效时清掉该授权分区的淘宝 Cookie：
+// unb/tracknick/_nk_ 等会长期残留，不清掉就会一直「看起来像登录着」，把过期 CK 上报给服务端。
+// 只清淘宝 / 天猫 / 支付宝相关域，不动其它站点的数据。
+async function clearTaobaoLoginCookies(credentialSession) {
+  const allowedDomains = ['taobao.com', 'tmall.com', 'alipay.com'];
+  let allCookies = [];
+  try {
+    allCookies = await credentialSession.cookies.get({});
+  } catch (_) {
+    return 0;
+  }
+  let removed = 0;
+  for (const cookie of allCookies) {
+    const domain = String(cookie.domain || '').replace(/^\./, '');
+    if (!allowedDomains.some(item => domain === item || domain.endsWith(`.${item}`))) continue;
+    try {
+      // Electron 该版本只支持 (url, name) 两个位置参数，传对象会报参数不足
+      await credentialSession.cookies.remove(
+        `${cookie.secure ? 'https' : 'http'}://${domain}${cookie.path || '/'}`,
+        cookie.name,
+      );
+      removed += 1;
+    } catch (_) {
+      // 单个 Cookie 删除失败不影响其它清理
+    }
+  }
+  // 兜底清一遍存储，避免分区里残留登录态
+  return removed;
+}
+
 async function readAuthorizationCredentials(host, payload = {}) {
   const tenantId = String(host.tenantId || payload.tenantId || '').trim();
   const partition = getAuthorizationPartition(host.provider, tenantId, host.targetId);
@@ -676,9 +856,15 @@ async function readAuthorizationCredentials(host, payload = {}) {
         'https://www.alipay.com/',
       ]
     : [];
+  // 登录态探测有网络开销，和 Cookie 读取并行发起，避免串行等待让按钮一直转圈
+  const loginAliveTask = host.provider === 'taobao'
+    ? resolveTaobaoLoginAlive(partition, credentialSession)
+    : Promise.resolve(null);
   const allCookies = await credentialSession.cookies.get({});
-  const lists = [allCookies, ...(await Promise.all(urls.map(url => credentialSession.cookies.get({ url }))))];
-  const cookies = mergeAuthorizationCookies(lists);
+  const lists = [allCookies, ...(await Promise.all(urls.map(url => credentialSession.cookies.get({ url }))))];  const cookies = mergeAuthorizationCookies(lists);
+  // 读到 Cookie 立即写盘：Electron 的 Cookie 是延迟落盘的，
+  // 用户登录完马上关窗口或退出应用时可能还没写下去，下次打开就会表现为「登录失效」
+  credentialSession.cookies.flushStore().catch(() => {});
   if (cookies.length === 0) throw new Error('当前会话未读取到 Cookie，请先打开登录窗口并完成登录');
 
   const cookieHeader = formatAuthorizationCookieHeader(cookies);
@@ -691,10 +877,51 @@ async function readAuthorizationCredentials(host, payload = {}) {
     throw new Error('当前淘宝会话没有有效登录标记，请重新登录后再查看 Cookie');
   }
 
+  // 淘宝账号身份：unb 是淘宝用户唯一 ID，作为服务端存储 CK 的主键之一；
+  // tracknick / _nk_ 只是昵称，可能带 URL 编码，仅作展示用。
+  const readCookieValue = names => {
+    for (const name of names) {
+      const matched = cookies.find(cookie =>
+        String(cookie.name || '').toLowerCase() === name && String(cookie.value || '').trim()
+      );
+      if (matched) return String(matched.value).trim();
+    }
+    return '';
+  };
+  const taobaoUserId = host.provider === 'taobao' ? readCookieValue(['unb']) : '';
+  const rawTaobaoNick = host.provider === 'taobao' ? readCookieValue(['tracknick', '_nk_']) : '';
+  // 昵称可能带 URL 编码（%E5%BC%A0）或 JS 转义（\u5F20\u4E09），统一解码后再展示
+  let taobaoNick = rawTaobaoNick;
+  if (rawTaobaoNick) {
+    if (rawTaobaoNick.includes('\\u')) {
+      try {
+        taobaoNick = rawTaobaoNick.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+      } catch (_) {
+        taobaoNick = rawTaobaoNick;
+      }
+    }
+    try {
+      taobaoNick = decodeURIComponent(taobaoNick);
+    } catch (_) {
+      // URL 解码失败（可能本就是普通文本）时保留上一步结果
+    }
+  }
+
+  // 真实登录态：由服务端是否跳登录页判定，避免残留 Cookie 被当成已登录
+  const loginAlive = host.provider === 'taobao' ? await loginAliveTask : null;
+  // 注意：这里不再直接删 Cookie。
+  // 主动探测可能被淘宝风控误判成未登录，误删会让本来有效的登录真的掉线，
+  // 所以只回报状态用于拦截上报；确认真需要清理时由页面检测（确实停在登录页）再单独调用清除。
+  const cookiesCleared = 0;
+
   return {
     provider: host.provider,
     targetId: host.targetId,
     tenantId,
+    taobaoUserId,
+    taobaoNick,
+    loginAlive,
+    cookiesCleared,
     currentUrl: String(payload.currentUrl || '').trim(),
     cookieHeader,
     cookies,
@@ -705,6 +932,127 @@ async function readAuthorizationCredentials(host, payload = {}) {
 }
 
 function setupAuthorizationBrowserIpc() {
+  ipcMain.handle('taobao-goods:open-preview', async (event, payload = {}) => {
+    if (!isMainWindowSender(event)) throw new Error('无权打开商品窗口');
+    if (taobaoGoodsWindow && !taobaoGoodsWindow.isDestroyed()) throw new Error('商品窗口已打开，请先完成或关闭当前窗口');
+    const tenantId = String(payload.tenantId || '').trim();
+    if (!tenantId || tenantId.length > 128) throw new Error('缺少有效的租户信息');
+    let url;
+    try { url = new URL(String(payload.url || '')); } catch { throw new Error('商品链接格式无效'); }
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) {
+      throw new Error('请输入有效的 HTTP 或 HTTPS 商品链接');
+    }
+    const productUrl = url.href;
+    const targetSku = payload.targetSku && /^\d+$/.test(String(payload.targetSku.skuId || '')) ? {
+      skuId: String(payload.targetSku.skuId),
+      skuName: String(payload.targetSku.skuName || '').slice(0, 300),
+    } : null;
+    // 已配置过的商品：把后台保存的 SKU 价格带进拉取流程，页面没下发价格时用它回填
+    const knownSkus = Array.isArray(payload.knownSkus)
+      ? payload.knownSkus
+        .filter(sku => sku && /^\d+$/.test(String(sku.skuId || '')))
+        .slice(0, 200)
+        .map(sku => ({
+          skuId: String(sku.skuId),
+          price: /^\d+(?:\.\d+)?$/.test(String(sku.price || '')) ? String(sku.price) : '',
+        }))
+      : [];
+    const partition = getAuthorizationPartition('goods', tenantId, 'preview');
+    applyAuthorizationUserAgent(partition);
+    const browserWindow = new BrowserWindow({
+      width: 1120, height: 820, minWidth: 760, minHeight: 560,
+      title: '淘宝商品拉取', show: false, autoHideMenuBar: true,
+      icon: path.join(__dirname, 'src', 'assets', 'images', 'logo32.png'),
+      backgroundColor: '#ffffff',
+      parent: process.platform === 'darwin' ? undefined : mainWindow,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'), nodeIntegration: false,
+        contextIsolation: true, sandbox: false, webviewTag: true, backgroundThrottling: false,
+      },
+    });
+    taobaoGoodsWindow = browserWindow;
+    const hostId = browserWindow.webContents.id;
+    authorizationWindowHosts.set(hostId, { provider: 'product', tenantId, targetId: 'preview', allowedHosts: [], partition, goodsPreview: true });
+    browserWindow.webContents.on('will-attach-webview', (attachEvent, preferences, params) => {
+      delete preferences.preload;
+      preferences.nodeIntegration = false;
+      preferences.contextIsolation = true;
+      preferences.backgroundThrottling = false;
+      params.partition = partition;
+      params.useragent = UNIFIED_USER_AGENT;
+      if (params.src !== productUrl) attachEvent.preventDefault();
+    });
+    browserWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    browserWindow.on('page-title-updated', event => event.preventDefault());
+    browserWindow.once('ready-to-show', () => {
+      if (!targetSku) browserWindow.show();
+    });
+    const appUrl = new URL(mainWindow.webContents.getURL());
+    appUrl.hash = `/taobao-goods-browser?url=${encodeURIComponent(productUrl)}&targetSku=${encodeURIComponent(JSON.stringify(targetSku))}&knownSkus=${encodeURIComponent(JSON.stringify(knownSkus))}`;
+    return new Promise((resolve, reject) => {
+      let completed = false;
+      const finish = (result) => {
+        if (completed) return;
+        completed = true;
+        resolve(result);
+        if (!browserWindow.isDestroyed()) browserWindow.destroy();
+      };
+      browserWindow.once('closed', () => {
+        session.fromPartition(partition).cookies.flushStore().catch(error => {
+          console.warn('保存商品窗口登录状态失败:', error);
+        });
+        authorizationWindowHosts.delete(hostId);
+        if (taobaoGoodsWindow === browserWindow) taobaoGoodsWindow = null;
+        if (!completed) { completed = true; resolve(null); }
+      });
+      browserWindow.webContents.once('destroyed', () => authorizationWindowHosts.delete(hostId));
+      browserWindow.goodsPreviewFinish = finish;
+      browserWindow.goodsPreviewError = message => {
+        if (completed) return;
+        completed = true;
+        reject(new Error(String(message || '拉取商品失败')));
+        if (!browserWindow.isDestroyed()) browserWindow.destroy();
+      };
+      browserWindow.loadURL(appUrl.href).catch(error => {
+        console.error('打开商品窗口失败:', error);
+        if (!completed) { completed = true; reject(new Error('打开商品窗口失败')); }
+        if (!browserWindow.isDestroyed()) browserWindow.destroy();
+      });
+    });
+  });
+
+  ipcMain.handle('taobao-goods:preview-result', (event, payload = {}) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow !== taobaoGoodsWindow || event.sender !== browserWindow.webContents) {
+      throw new Error('无权提交商品预览');
+    }
+    // 只要求 SKU 编号和规格名有效；价格允许为空（淘宝部分规格价格要逐档点选才加载，
+    // 前端已按「有 SKU 就放行」处理，价格留空由人工补）。
+    const hasSkus = Array.isArray(payload.skus);
+    const skuInvalid = hasSkus && payload.skus.some(sku => !sku ||
+      typeof sku.skuId !== 'string' || !/^\d+$/.test(sku.skuId) ||
+      typeof sku.skuName !== 'string' || !sku.skuName.trim() ||
+      typeof sku.price !== 'string' ||
+      (sku.price !== '' && !/^\d+(?:\.\d+)?$/.test(sku.price)));
+    if (typeof payload.itemId !== 'string' || !/^\d+$/.test(payload.itemId) || typeof payload.title !== 'string' || !payload.title.trim() ||
+        !hasSkus || payload.skus.length === 0 || payload.skus.length > 2000 || skuInvalid) {
+      throw new Error('商品预览数据不完整');
+    }
+    // 页面展示价（「¥xx 起」）随预览回传，供补价时预填；不是每条 SKU 的真实价，不参与落库
+    const pagePrice = /^\d+(?:\.\d+)?$/.test(String(payload.pagePrice ?? '')) ? String(payload.pagePrice) : ''
+    setImmediate(() => browserWindow.goodsPreviewFinish({ itemId: payload.itemId, title: payload.title, skus: payload.skus, pagePrice }));
+    return { accepted: true };
+  });
+
+  ipcMain.handle('taobao-goods:preview-error', (event, payload = {}) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow !== taobaoGoodsWindow || event.sender !== browserWindow.webContents) {
+      throw new Error('无权报告商品预览失败');
+    }
+    setImmediate(() => browserWindow.goodsPreviewError(String(payload.message || '拉取商品失败')));
+    return { accepted: true };
+  });
+
   ipcMain.handle('authorization:capabilities', () => ({
     version: 2,
     openWindow: true,
@@ -724,9 +1072,14 @@ function setupAuthorizationBrowserIpc() {
     const targetName = String(payload.targetName || payload.companyName || targetId).trim().slice(0, 60);
     const windowKey = `${provider}:${tenantId}:${targetId}`;
     const partition = getAuthorizationPartition(provider, tenantId, targetId);
+    // 必须在 webview 首次加载前就设好 UA，否则首屏请求仍会带 Electron 标识
+    applyAuthorizationUserAgent(partition);
     let initialUrl = url;
     let hasSavedTaobaoLogin = false;
-    if (provider === 'taobao' && payload.forceLogin !== true) {
+    const openTaobaoHome = provider === 'taobao' && payload.forceLogin !== true && isTaobaoDomain(url);
+    if (openTaobaoHome) {
+      initialUrl = 'https://www.taobao.com/';
+    } else if (provider === 'taobao' && payload.forceLogin !== true) {
       const savedSession = session.fromPartition(partition);
       const cookies = await savedSession.cookies.get({});
       const loginCookieNames = new Set(['cookie2', 'unb', 'lgc', 'tracknick', '_nk_', 'uc1', 'uc3']);
@@ -734,14 +1087,17 @@ function setupAuthorizationBrowserIpc() {
         loginCookieNames.has(String(cookie.name || '').toLowerCase()) &&
         String(cookie.value || '').trim()
       );
-      // 已登录时不再强制跳回淘宝首页：仅当配置的地址本身属于淘宝域名时才直达首页，
-      // 配置成天猫、支付宝等其它地址时保持用户填写的地址，避免被跳去无关页面。
-      if (hasSavedTaobaoLogin && isTaobaoDomain(url)) initialUrl = 'https://www.taobao.com/';
+      if (hasSavedTaobaoLogin) {
+        const loginAlive = await resolveTaobaoLoginAlive(partition, savedSession);
+        if (loginAlive === false) {
+          hasSavedTaobaoLogin = false;
+        }
+      }
     }
 
     const existing = authorizationWindows.get(windowKey);
     if (existing && !existing.isDestroyed()) {
-      if (payload.forceLogin === true || hasSavedTaobaoLogin) {
+      if (payload.forceLogin === true || openTaobaoHome || hasSavedTaobaoLogin) {
         existing.webContents.send('authorization-browser:navigate', initialUrl);
       }
       existing.webContents.send('authorization-browser:poll', Number(payload.pollMinutes) || 0);
@@ -786,6 +1142,8 @@ function setupAuthorizationBrowserIpc() {
       webPreferences.contextIsolation = true;
       webPreferences.backgroundThrottling = false;
       params.partition = partition;
+      // webview 的 useragent 优先级高于 session，这里也要覆盖，避免渲染层仍暴露 Electron
+      params.useragent = UNIFIED_USER_AGENT;
       try {
         params.src = getAllowedAuthorizationUrl(params.src, provider, allowedHosts);
       } catch {
@@ -809,6 +1167,10 @@ function setupAuthorizationBrowserIpc() {
     browserWindow.on('close', (closeEvent) => {
       if (!browserWindow.isDestroyed()) {
         closeEvent.preventDefault();
+        // 关窗前把该分区的 Cookie 写盘，避免下次打开掉登录
+        try {
+          session.fromPartition(partition).cookies.flushStore().catch(() => {});
+        } catch (_) {}
         browserWindow.hide();
       }
     });
@@ -836,6 +1198,31 @@ function setupAuthorizationBrowserIpc() {
     const host = authorizationWindowHosts.get(browserWindow.webContents.id);
     if (!host?.targetId) throw new Error('无法识别当前授权对象');
     return readAuthorizationCredentials(host, payload);
+  });
+
+  // 清除当前授权分区的淘宝登录 Cookie：
+  // 只有页面确实停在淘宝登录页时才由渲染层调用，避免仅凭接口探测误删有效登录。
+  ipcMain.handle('authorization:clear-taobao-login', async (event) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow.isDestroyed()) throw new Error('登录窗口无效');
+    const host = authorizationWindowHosts.get(browserWindow.webContents.id);
+    if (!host?.targetId) throw new Error('无法识别当前授权对象');
+    const partition = getAuthorizationPartition(host.provider, host.tenantId, host.targetId);
+    const credentialSession = session.fromPartition(partition);
+    const removed = await clearTaobaoLoginCookies(credentialSession);
+    taobaoLoginStateCache.delete(partition);
+    rememberTaobaoLoginState(partition, false);
+    return { cleared: removed };
+  });
+
+  // 丢掉缓存的登录态：登录成功或登录页跳回后调用，保证下一次读取重新探测真实状态
+  ipcMain.handle('authorization:invalidate-login-state', (event) => {
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!browserWindow || browserWindow.isDestroyed()) throw new Error('登录窗口无效');
+    const host = authorizationWindowHosts.get(browserWindow.webContents.id);
+    if (!host?.targetId) throw new Error('无法识别当前授权对象');
+    taobaoLoginStateCache.delete(getAuthorizationPartition(host.provider, host.tenantId, host.targetId));
+    return { invalidated: true };
   });
 
   ipcMain.handle('authorization:get-company-credentials', async (event, payload = {}) => {
@@ -886,10 +1273,40 @@ function setupAuthorizationBrowserIpc() {
     const targetId = String(payload.targetId || '').trim();
     const browserWindow = authorizationWindows.get(`${provider}:${tenantId}:${targetId}`);
     if (!browserWindow || browserWindow.isDestroyed()) throw new Error('请先唤起登录窗口');
-    browserWindow.show();
-    browserWindow.focus();
-    browserWindow.webContents.send('authorization-browser:refresh');
-    return { refreshed: true };
+    // 刷新是静默动作：用户关掉窗口后不能再把它弹出来。
+    // 之前这里无条件 show()，导致「打开会话后 3 秒自动刷新 CK」在用户关窗后又把窗口带出来。
+    if (browserWindow.isVisible()) browserWindow.focus();
+    return new Promise((resolve, reject) => {
+      const requestId = crypto.randomUUID();
+      const contents = browserWindow.webContents;
+      const cleanup = () => {
+        clearTimeout(timer);
+        ipcMain.removeListener('authorization:refresh-company-result', onResult);
+        contents.removeListener('destroyed', onDestroyed);
+      };
+      const onResult = (replyEvent, result = {}) => {
+        if (replyEvent.sender !== contents || result.requestId !== requestId) return;
+        cleanup();
+        if (result.error) reject(new Error(String(result.error)));
+        else resolve({ refreshed: true, uploaded: result.uploaded === true });
+      };
+      const onDestroyed = () => {
+        cleanup();
+        reject(new Error('授权窗口已关闭，无法完成刷新'));
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error('刷新超时，请检查授权窗口后重试'));
+      }, 150000);
+      ipcMain.on('authorization:refresh-company-result', onResult);
+      contents.once('destroyed', onDestroyed);
+      try {
+        contents.send('authorization-browser:refresh', { requestId });
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    });
   });
 
   ipcMain.handle('authorization:show-company-credentials', (event, payload = {}) => {
@@ -931,20 +1348,30 @@ function setupAuthorizationBrowserIpc() {
 
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return;
+    const isAllowedNavigation = (targetUrl, host) => {
+      if (!host?.goodsPreview) return isAllowedAuthorizationNavigation(targetUrl, host?.provider || 'taobao', host?.allowedHosts || []);
+      try {
+        const url = new URL(targetUrl);
+        return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password;
+      } catch {
+        return false;
+      }
+    };
     contents.on('will-navigate', (navigationEvent, targetUrl) => {
       const host = authorizationWindowHosts.get(contents.hostWebContents?.id);
-      if (host && !isAllowedAuthorizationNavigation(targetUrl, host.provider, host.allowedHosts)) navigationEvent.preventDefault();
+      if (host && !isAllowedNavigation(targetUrl, host)) navigationEvent.preventDefault();
     });
     contents.on('will-redirect', (navigationEvent, targetUrl) => {
       const host = authorizationWindowHosts.get(contents.hostWebContents?.id);
-      if (host && !isAllowedAuthorizationNavigation(targetUrl, host.provider, host.allowedHosts)) navigationEvent.preventDefault();
+      if (host && !isAllowedNavigation(targetUrl, host)) navigationEvent.preventDefault();
     });
     contents.setWindowOpenHandler(({ url }) => {
       const hostId = contents.hostWebContents?.id;
       const host = hostId ? authorizationWindowHosts.get(hostId) : null;
-      if (!isAllowedAuthorizationNavigation(url, host?.provider || 'taobao', host?.allowedHosts || [])) return { action: 'deny' };
+      if (!isAllowedNavigation(url, host)) return { action: 'deny' };
+      if (openTaobaoLinkInSession(contents, host, url)) return { action: 'deny' };
       const partition = host
-        ? getAuthorizationPartition(host.provider, host.tenantId, host.targetId)
+        ? (host.partition || getAuthorizationPartition(host.provider, host.tenantId, host.targetId))
         : `${TAOBAO_SESSION_PARTITION_PREFIX}:unknown`;
       return {
         action: 'allow',
@@ -1572,6 +1999,8 @@ if (!gotTheLock) {
 
   app.whenReady().then(async () => {
     markLaunch('ready');
+    // 主窗口接口请求走默认会话，先固定 UA 再开始任何请求
+    applyUnifiedUserAgent(session.defaultSession);
     // 先同步检测，标志位要赶在 initSettings() 注册登录项之前生效。
     const needsInstallPrompt = checkMacInstallLocation();
     if (!DEV_SERVER_URL) {
@@ -1615,6 +2044,14 @@ app.on('will-quit', () => {
   stopTrayFlash();
   closeNotifyBubble();
   if (localServer) localServer.close();
+  // 退出前把各授权分区的 Cookie 落盘，避免刚登录完就退出导致登录态丢失
+  for (const host of authorizationWindowHosts.values()) {
+    try {
+      session.fromPartition(host.partition || getAuthorizationPartition(host.provider, host.tenantId, host.targetId))
+        .cookies.flushStore()
+        .catch(() => {});
+    } catch (_) {}
+  }
 });
 
 app.on('window-all-closed', () => {

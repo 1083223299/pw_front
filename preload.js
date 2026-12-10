@@ -60,10 +60,15 @@ contextBridge.exposeInMainWorld('authorizationBrowser', {
   openAuthorizationWindow,
   openTaobaoWindow: openAuthorizationWindow,
   extractCredentials: (payload) => ipcRenderer.invoke('authorization:extract-taobao-credentials', payload),
+  // 仅在页面确认已退回淘宝登录页时调用，清掉该分区的登录残留 Cookie
+  clearTaobaoLogin: () => ipcRenderer.invoke('authorization:clear-taobao-login'),
+  // 登录成功/登录页跳回后清缓存，让下一次读取重新探测登录态
+  invalidateLoginState: () => ipcRenderer.invoke('authorization:invalidate-login-state'),
   getCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:get-company-credentials', payload),
   hideWindow: () => ipcRenderer.invoke('authorization:hide-taobao-window'),
   setCompanyPoll: (payload) => ipcRenderer.invoke('authorization:set-company-poll', payload),
   refreshCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:refresh-company-credentials', payload),
+  reportCompanyRefreshResult: (result) => ipcRenderer.send('authorization:refresh-company-result', result),
   showCompanyCredentials: (payload) => ipcRenderer.invoke('authorization:show-company-credentials', payload),
   hideCompanyWindow: (payload) => ipcRenderer.invoke('authorization:hide-company-window', payload),
   getCompanyWindowStatus: (payload) => ipcRenderer.invoke('authorization:get-company-window-status', payload),
@@ -81,6 +86,12 @@ contextBridge.exposeInMainWorld('authorizationBrowser', {
       }
     };
   },
+});
+
+contextBridge.exposeInMainWorld('taobaoGoodsBrowser', {
+  openPreview: (payload) => ipcRenderer.invoke('taobao-goods:open-preview', payload),
+  submitPreview: (payload) => ipcRenderer.invoke('taobao-goods:preview-result', payload),
+  failPreview: (message) => ipcRenderer.invoke('taobao-goods:preview-error', { message }),
 });
 
 // 通知中心与托盘桥接：主进程只接收规范化后的通知状态，不直接访问业务接口。

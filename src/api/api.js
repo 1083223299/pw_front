@@ -43,7 +43,14 @@ async function requestData(method, url, payload, fallback) {
     } catch (error) {
         const message = extractAxiosError(error, fallback)
         console.error(`${fallback}:`, message, error)
-        throw new Error(message)
+        const requestError = new Error(message)
+        if (error?.response?.data?.code !== undefined) {
+            requestError.code = error.response.data.code
+            requestError.data = error.response.data.data
+        } else if (error?.response?.status === 460) {
+            requestError.code = 460
+        }
+        throw requestError
     }
 
     const data = response?.data || {}
@@ -54,7 +61,11 @@ async function requestData(method, url, payload, fallback) {
 
     const message = extractBusinessError(data, fallback)
     console.error(`${fallback}:`, message, data)
-    throw new Error(message)
+    // 保留业务码，便于调用方区分特殊约定（如淘宝 CK 失效 code=460）
+    const error = new Error(message)
+    error.code = data.code
+    error.data = data.data
+    throw error
 }
 
 /* ==================================================
@@ -289,14 +300,19 @@ export async function upstreamCompanySync() {
     return requestData('post', '/v1/upstream_company/sync', {}, '同步上游公司报错')
 }
 
-/** 上传淘宝人工登录凭证；后端按公司绑定组同步到所有组内设备。 */
+/** 上传淘宝人工登录凭证；后端按 (租户, 公司, unb) 覆盖存储，下单时按该键取 CK。 */
 export async function taobaoAuthorizationUpload(payload) {
     return requestData('post', '/v1/taobao_authorization/upload', payload, '上传淘宝登录凭证报错')
 }
 
-/** 按公司已绑定设备组同步凭证并返回设备同步结果。 */
-export async function taobaoAuthorizationSync(payload) {
-    return requestData('post', '/v1/taobao_authorization/sync', payload, '同步淘宝登录凭证报错')
+/** 查询某公司下某个淘宝账号的 CK 状态，入参 { companyId, taobaoUserId }；不回传完整 Cookie */
+export async function taobaoAuthorizationGet(payload) {
+    return requestData('post', '/v1/taobao_authorization/get', payload, '查询淘宝账号状态报错')
+}
+
+/** 某公司下已上报的淘宝账号列表，入参 { companyId }；返回 taobaoUserId / taobaoNick / status / hasCk / updateTime */
+export async function taobaoAuthorizationList(payload) {
+    return requestData('post', '/v1/taobao_authorization/list', payload, '获取淘宝账号列表报错')
 }
 
 /** 充值平台已绑定设备，入参 { platformId } */
@@ -397,6 +413,11 @@ export async function androidDeviceBindAlipay(payload) {
 // 主动向安卓设备拉取支付宝余额（H5 手动刷新）
 export async function refreshAndroidDeviceBalance(payload) {
     return requestData('post', '/v1/android_device/refresh_balance', payload, '刷新设备余额报错')
+}
+
+// 设置安卓设备支持的支付类型；后端要求至少保留一种支付类型
+export async function setAndroidDevicePayTypes(payload) {
+    return requestData('post', '/v1/android_device/set_pay_types', payload, '设置设备支付类型报错')
 }
 
 // 余额预警阈值：get / set 均为空 body 或仅 threshold，租户由登录 Token 推断

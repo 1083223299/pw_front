@@ -161,6 +161,22 @@ const routes = [
                     title: 'Nordcurrent 商品中心'
                 }
             },
+            {
+                path: 'taobao-goods',
+                name: 'TaobaoGoods',
+                component: () => import('@/views/TaobaoGoods.vue'),
+                meta: {
+                    title: '淘宝商品中心'
+                }
+            },
+            {
+                path: 'taobao-goods/:productId/config',
+                name: 'TaobaoGoodsConfig',
+                component: () => import('@/views/TaobaoGoodsConfig.vue'),
+                meta: {
+                    title: '淘宝商品配置'
+                }
+            },
             // =========================
             // 抖音钻石母版管理
             // =========================
@@ -196,6 +212,14 @@ const routes = [
         component: () => import('@/views/AuthorizationBrowser.vue'),
         meta: {
             title: '淘宝人工登录'
+        }
+    },
+    {
+        path: '/taobao-goods-browser',
+        name: 'TaobaoGoodsBrowser',
+        component: () => import('@/views/TaobaoGoodsBrowser.vue'),
+        meta: {
+            title: '淘宝商品拉取'
         }
     },
 
